@@ -1,0 +1,164 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mergeSettingsPatch } from '@shared/storage';
+import { PopupApp } from '@ui/popup/PopupApp';
+import {
+  clickEl,
+  createMockSettings,
+  createMockSnapshot,
+  installChromeMock,
+  renderUi,
+  type RenderedHarness,
+} from './testUtils';
+
+let harness: RenderedHarness | null = null;
+
+afterEach(async () => {
+  if (harness) {
+    await harness.unmount();
+    harness = null;
+  }
+  vi.unstubAllGlobals();
+});
+
+describe('PopupApp', () => {
+  it('renders live metrics, API tier status, and handles quick toggles & CTAs', async () => {
+    let snapshot = createMockSnapshot();
+    const ctrl = installChromeMock((msg) => {
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot };
+      }
+      if (msg.type === 'UPDATE_SETTINGS') {
+        snapshot = {
+          ...snapshot,
+          settings: mergeSettingsPatch(snapshot.settings, msg.patch),
+        };
+        return { ok: true, settings: snapshot.settings };
+      }
+      if (msg.type === 'OPEN_SIDE_PANEL') {
+        return { ok: true, opened: true };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<PopupApp />);
+    const { container } = harness;
+
+    expect(container.querySelector('[data-testid="api-status"]')?.textContent).toContain(
+      '已连接 · 付费层',
+    );
+    expect(container.querySelector('[data-testid="metric-today-hidden"]')?.textContent).toBe('28');
+    expect(container.querySelector('[data-testid="metric-pending-queue"]')?.textContent).toBe('2');
+    expect(container.querySelector('[data-testid="metric-today-cost"]')?.textContent).toBe(
+      '$0.0054',
+    );
+
+    // Master toggle
+    await clickEl(container.querySelector('[data-testid="popup-master-toggle"]'));
+    expect(
+      ctrl.sentMessages.some(
+        (m) => m.type === 'UPDATE_SETTINGS' && m.patch.enabled === false,
+      ),
+    ).toBe(true);
+
+    // Toggle For You & Image Vision
+    await clickEl(container.querySelector('[data-testid="toggle-scan-for-you"]'));
+    expect(
+      ctrl.sentMessages.some(
+        (m) => m.type === 'UPDATE_SETTINGS' && m.patch.filter?.scope?.scanForYou === false,
+      ),
+    ).toBe(true);
+
+    await clickEl(container.querySelector('[data-testid="toggle-image-vision"]'));
+    expect(
+      ctrl.sentMessages.some(
+        (m) => m.type === 'UPDATE_SETTINGS' && m.patch.api?.imageResolution === 'off',
+      ),
+    ).toBe(true);
+
+    // Primary & secondary CTAs
+    await clickEl(container.querySelector('[data-testid="btn-open-sidepanel"]'));
+    expect(
+      ctrl.sentMessages.some((m) => m.type === 'OPEN_SIDE_PANEL' && m.tabId === 42),
+    ).toBe(true);
+
+    await clickEl(container.querySelector('[data-testid="btn-open-options"]'));
+    expect(ctrl.openOptionsPageSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows missing API key warning and reacts live to circuit breaker broadcasts', async () => {
+    const snapshot = createMockSnapshot({
+      settings: createMockSettings({ api: { geminiApiKey: '' } }),
+    });
+
+    const ctrl = installChromeMock((msg) => {
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot };
+      }
+      if (msg.type === 'RESET_CIRCUIT_BREAKER') {
+        return { ok: true, circuitBreaker: { tripped: false } };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<PopupApp />);
+    const { container } = harness;
+
+    expect(container.querySelector('[data-testid="api-status"]')?.textContent).toContain(
+      '未配置 Key',
+    );
+    expect(container.textContent).toContain('尚未配置 Gemini API Key');
+    expect(container.querySelector('[data-testid="circuit-breaker-banner"]')).toBeNull();
+
+    // Broadcast a tripped circuit breaker live
+    await ctrl.emitBroadcast({
+      type: 'XP_BROADCAST_CIRCUIT_BREAKER',
+      state: {
+        tripped: true,
+        httpStatus: 429,
+        reason: 'X 接口返回 HTTP 429 频控',
+        resumeAt: Date.now() + 3_600_000,
+      },
+    });
+
+    const banner = container.querySelector('[data-testid="circuit-breaker-banner"]');
+    expect(banner).not.toBeNull();
+    expect(banner?.textContent).toContain('风控熔断保护已触发');
+
+    // Click reset inside banner
+    const resetBtn = banner?.querySelector('button') ?? null;
+    await clickEl(resetBtn);
+    expect(ctrl.sentMessages.some((m) => m.type === 'RESET_CIRCUIT_BREAKER')).toBe(true);
+    expect(container.querySelector('[data-testid="circuit-breaker-banner"]')).toBeNull();
+  });
+
+  it('calls chrome.sidePanel.open synchronously inside click gesture when sidePanel API is available', async () => {
+    const snapshot = createMockSnapshot();
+    const ctrl = installChromeMock(
+      (msg) => {
+        if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+          return { ok: true, snapshot };
+        }
+        return { ok: false, error: `Unhandled ${msg.type}` };
+      },
+      { enableSidePanelApi: true },
+    );
+
+    harness = await renderUi(<PopupApp />);
+    const { container } = harness;
+
+    const btn = container.querySelector('[data-testid="btn-open-sidepanel"]') as HTMLButtonElement;
+    // Dispatch click synchronously and verify chrome.sidePanel.open was invoked immediately
+    // on the same call stack (before any microtask/await) to preserve Chrome MV3 user gesture!
+    let calledSynchronously = false;
+    ctrl.sidePanelOpenSpy.mockImplementationOnce(() => {
+      calledSynchronously = true;
+      return Promise.resolve();
+    });
+
+    await clickEl(btn);
+    expect(calledSynchronously).toBe(true);
+    expect(ctrl.sidePanelOpenSpy).toHaveBeenCalledWith({ windowId: 7 });
+    // Did NOT need to fall back to runtime OPEN_SIDE_PANEL message
+    expect(ctrl.sentMessages.some((m) => m.type === 'OPEN_SIDE_PANEL')).toBe(false);
+  });
+});

@@ -1,0 +1,702 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DEFAULT_SETTINGS,
+  XP_STORAGE_KEYS,
+  addHandleToList,
+  appendAuditEntry,
+  clearAllData,
+  exportSettingsJson,
+  getActionWindowCounts,
+  getAuthorReputation,
+  getBatchExecutionState,
+  getCircuitBreakerState,
+  getDailyUsage,
+  getFactCheck,
+  getRecentDailyUsage,
+  getRecentEvaluations,
+  getRecentHiddenEvaluations,
+  getSettings,
+  getStagingQueueItem,
+  getTopRepeatOffenders,
+  getTweetDecision,
+  getTweetDecisionsBatch,
+  importSettingsJson,
+  incrementDailyUsage,
+  isCircuitBreakerActive,
+  listRecentAuditEntries,
+  listStagingQueue,
+  normalizeHandle,
+  onSettingsChanged,
+  pruneAuditLog,
+  pruneExpiredDecisions,
+  putFactCheck,
+  putTweetDecision,
+  putTweetDecisionsBatch,
+  recordAuthorFlag,
+  recordAuthorTrust,
+  recordNativeActionTimestamp,
+  removeHandleFromList,
+  removeStagingQueueItem,
+  resetDbConnectionForTests,
+  sanitizeSettings,
+  saveSettings,
+  setBatchExecutionState,
+  setCircuitBreakerState,
+  toPublicSettings,
+  updateSettings,
+  updateStagingQueueStatus,
+  upsertStagingQueueItem,
+} from '@shared/index';
+import type {
+  EvaluationSource,
+  FactCheckResult,
+  NormalizedTweet,
+  RuntimeMessage,
+  RuntimeMessageResponseMap,
+  TweetEvaluationResult,
+} from '@shared/types';
+
+// ----------------------------------------------------------------------------
+// In-memory chrome.storage.local mock
+// ----------------------------------------------------------------------------
+
+type StorageChangeListener = (
+  changes: Record<string, chrome.storage.StorageChange>,
+  areaName: string,
+) => void;
+
+function createMockChromeStorage() {
+  const store = new Map<string, unknown>();
+  const listeners = new Set<StorageChangeListener>();
+
+  const localArea = {
+    get: vi.fn(async (keys?: string | string[] | Record<string, unknown> | null) => {
+      if (keys == null) {
+        return Object.fromEntries(store.entries());
+      }
+      if (typeof keys === 'string') {
+        return { [keys]: store.get(keys) };
+      }
+      if (Array.isArray(keys)) {
+        const out: Record<string, unknown> = {};
+        for (const k of keys) out[k] = store.get(k);
+        return out;
+      }
+      const out: Record<string, unknown> = {};
+      for (const [k, def] of Object.entries(keys)) {
+        out[k] = store.has(k) ? store.get(k) : def;
+      }
+      return out;
+    }),
+    set: vi.fn(async (items: Record<string, unknown>) => {
+      const changes: Record<string, chrome.storage.StorageChange> = {};
+      for (const [key, newValue] of Object.entries(items)) {
+        const oldValue = store.get(key);
+        const cloned = structuredClone(newValue);
+        store.set(key, cloned);
+        changes[key] = { oldValue, newValue: cloned };
+      }
+      for (const listener of listeners) {
+        listener(changes, 'local');
+      }
+    }),
+    remove: vi.fn(async (keys: string | string[]) => {
+      const arr = Array.isArray(keys) ? keys : [keys];
+      for (const k of arr) store.delete(k);
+    }),
+    clear: vi.fn(async () => {
+      store.clear();
+    }),
+  };
+
+  const mockChrome = {
+    storage: {
+      local: localArea,
+      onChanged: {
+        addListener: vi.fn((fn: StorageChangeListener) => listeners.add(fn)),
+        removeListener: vi.fn((fn: StorageChangeListener) => listeners.delete(fn)),
+      },
+    },
+  };
+
+  return { mockChrome, store, listeners };
+}
+
+function makeDecision(
+  tweetId: string,
+  overrides: Partial<TweetEvaluationResult> = {},
+): TweetEvaluationResult {
+  return {
+    tweetId,
+    authorHandle: 'SpamBot99',
+    authorHandleLower: 'spambot99',
+    authorDisplayName: 'Spam Bot',
+    tweetSnippet: 'BREAKING: This 3-line script replaces all databases!',
+    context: 'for_you',
+    action: 'collapse',
+    source: 'gemini_decision',
+    primaryReason: '博眼球 / 夸张标题党',
+    primaryDimensionId: 'clickbait_hype',
+    primaryProbability: 0.91,
+    scores: [
+      {
+        id: 'clickbait_hype',
+        label: '博眼球 / 夸张标题党',
+        probability: 0.91,
+        confidence: 0.91,
+        threshold: 0.72,
+        triggered: true,
+      },
+    ],
+    evaluatedAt: 1_700_000_000_000,
+    ...overrides,
+  };
+}
+
+// ----------------------------------------------------------------------------
+// Storage Tests
+// ----------------------------------------------------------------------------
+
+describe('shared/storage', () => {
+  beforeEach(() => {
+    const { mockChrome } = createMockChromeStorage();
+    vi.stubGlobal('chrome', mockChrome);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('normalizes handles and sanitizes out-of-range settings safely', () => {
+    expect(normalizeHandle('  @@Alice_Dev  ')).toBe('alice_dev');
+
+    const sanitized = sanitizeSettings({
+      enabled: false,
+      api: {
+        geminiApiKey: '  test-gemini-key-001  ',
+        apiTier: 'invalid_tier',
+        imageResolution: 'ultra_high', // disallowed in UI settings -> fallback 'low'
+        maxImagesPerTweet: 99,
+      },
+      filter: {
+        displayMode: 'unknown_mode',
+        dimensions: {
+          ai_reply_bot: { threshold: 1.5, enabled: true, action: 'stage_block' },
+          clickbait_hype: { threshold: 0.001, enabled: false },
+        },
+        builderProtectionEnabled: true,
+        builderProtectionThreshold: 0.68,
+        escalation: {
+          repeatOffenderThreshold: 99,
+        },
+        whitelistHandles: ['@Alice_Dev', 'bob_eng', 'ALICE_DEV', '  '],
+        customRules: [
+          {
+            id: 'crypto shill!!',
+            name: '币圈喊单',
+            instruction: '判断是否在推广山寨币或空投链接',
+            threshold: 0.8,
+            enabled: true,
+            action: 'stage_block',
+          },
+          {
+            id: 'empty_rule',
+            name: '  ',
+            instruction: '',
+          },
+        ],
+      },
+      safety: {
+        minDelaySec: 2, // below floor -> clamped to 5
+        maxDelaySec: 3, // below minDelaySec -> clamped to >= 5
+        dailyBlockLimit: 500,
+        window15MinLimit: 0,
+      },
+    });
+
+    expect(sanitized.enabled).toBe(false);
+    expect(sanitized.api.geminiApiKey).toBe('test-gemini-key-001');
+    expect(sanitized.api.apiTier).toBe('paid');
+    expect(sanitized.api.imageResolution).toBe('low');
+    expect(sanitized.api.maxImagesPerTweet).toBe(4);
+    expect(sanitized.filter.displayMode).toBe('slim_pill');
+    expect(sanitized.filter.dimensions.ai_reply_bot.threshold).toBe(0.98);
+    expect(sanitized.filter.dimensions.clickbait_hype.threshold).toBe(0.05);
+    expect(sanitized.filter.dimensions.clickbait_hype.enabled).toBe(false);
+    expect(sanitized.filter.dimensions.genuine_builder.threshold).toBe(0.68);
+    expect(sanitized.filter.escalation.repeatOffenderThreshold).toBe(5);
+    expect(sanitized.filter.whitelistHandles).toEqual(['alice_dev', 'bob_eng']);
+    expect(sanitized.filter.customRules).toHaveLength(1);
+    expect(sanitized.filter.customRules[0]?.id).toBe('crypto_shill_');
+    expect(sanitized.safety.minDelaySec).toBe(5);
+    expect(sanitized.safety.maxDelaySec).toBe(5);
+    expect(sanitized.safety.dailyBlockLimit).toBe(100);
+    expect(sanitized.safety.window15MinLimit).toBe(1);
+  });
+
+  it('merges partial updates without losing defaults and emits onSettingsChanged', async () => {
+    const listener = vi.fn();
+    const unsub = onSettingsChanged(listener);
+
+    const initial = await getSettings();
+    expect(initial.schemaVersion).toBe(2);
+    expect(initial.filter.scope.scanForYou).toBe(true);
+    expect(initial.filter.scope.protectFollowing).toBe(true);
+    expect(initial.filter.scope.hidePromotedAds).toBe(true);
+    expect(initial.safety.minDelaySec).toBe(8);
+    expect(initial.safety.maxDelaySec).toBe(20);
+
+    const updated = await updateSettings({
+      api: { geminiApiKey: 'secret-key-123' },
+      filter: {
+        scope: { scanSearch: true, hidePromotedAds: false },
+        dimensions: {
+          rehashed_old_tech: { threshold: 0.82 },
+        },
+      },
+    });
+
+    expect(updated.api.geminiApiKey).toBe('secret-key-123');
+    expect(updated.api.imageResolution).toBe('low');
+    expect(updated.filter.scope.scanSearch).toBe(true);
+    expect(updated.filter.scope.scanForYou).toBe(true);
+    expect(updated.filter.scope.hidePromotedAds).toBe(false);
+    expect(updated.filter.dimensions.rehashed_old_tech.threshold).toBe(0.82);
+    expect(updated.filter.dimensions.ai_reply_bot.threshold).toBe(0.85);
+    expect(updated.filter.dimensions.ai_reply_bot.action).toBe('collapse');
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    const pub = toPublicSettings(updated);
+    expect(pub.api.hasApiKey).toBe(true);
+    expect('geminiApiKey' in pub.api).toBe(false);
+
+    unsub();
+  });
+
+  it('migrates untouched v1 defaults to v2 calibrated thresholds while preserving user overrides', async () => {
+    // 1. Untouched v1 payload upgrades every v1 default and persists migrated v2 on getSettings()
+    const v1Stored = {
+      schemaVersion: 1,
+      enabled: true,
+      api: { geminiApiKey: 'test-gemini-v1-key' },
+      filter: {
+        dimensions: {
+          clickbait_hype: { id: 'clickbait_hype', enabled: true, threshold: 0.72, action: 'collapse' },
+          implausible_tech: { id: 'implausible_tech', enabled: true, threshold: 0.72, action: 'collapse' },
+          rehashed_old_tech: { id: 'rehashed_old_tech', enabled: true, threshold: 0.75, action: 'collapse' },
+          ai_reply_bot: { id: 'ai_reply_bot', enabled: true, threshold: 0.70, action: 'stage_block' },
+          engagement_bait: { id: 'engagement_bait', enabled: true, threshold: 0.72, action: 'collapse' },
+          toxic_shill_slop: { id: 'toxic_shill_slop', enabled: true, threshold: 0.75, action: 'collapse' },
+          genuine_builder: { id: 'genuine_builder', enabled: true, threshold: 0.65, action: 'collapse' },
+        },
+        scope: {
+          scanForYou: true,
+          scanReplies: true,
+          scanFollowing: false,
+          scanSearch: false,
+          protectFollowing: true,
+          protectFollowers: true,
+          protectThreadOp: true,
+        },
+      },
+    };
+
+    await chrome.storage.local.set({ [XP_STORAGE_KEYS.SETTINGS]: v1Stored });
+    const setMock = vi.mocked(chrome.storage.local.set);
+    setMock.mockClear();
+
+    const migrated = await getSettings();
+    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.api.geminiApiKey).toBe('test-gemini-v1-key');
+    expect(migrated.filter.scope.hidePromotedAds).toBe(true);
+    expect(migrated.filter.dimensions.clickbait_hype.threshold).toBe(0.65);
+    expect(migrated.filter.dimensions.implausible_tech.threshold).toBe(0.68);
+    expect(migrated.filter.dimensions.rehashed_old_tech.threshold).toBe(0.65);
+    expect(migrated.filter.dimensions.engagement_bait.threshold).toBe(0.65);
+    expect(migrated.filter.dimensions.toxic_shill_slop.threshold).toBe(0.68);
+    expect(migrated.filter.dimensions.ai_reply_bot.threshold).toBe(0.85);
+    expect(migrated.filter.dimensions.ai_reply_bot.action).toBe('collapse');
+    expect(migrated.filter.dimensions.genuine_builder.threshold).toBe(0.65);
+    // Persisted once on migration
+    expect(setMock).toHaveBeenCalledTimes(1);
+
+    // Subsequent getSettings() sees schemaVersion === 2 and performs zero extra writes
+    setMock.mockClear();
+    await getSettings();
+    expect(setMock).not.toHaveBeenCalled();
+
+    // 2. User-customized v1 dimensions are preserved while untouched v1 dims still upgrade
+    const v1Customized = sanitizeSettings({
+      schemaVersion: 1,
+      filter: {
+        dimensions: {
+          clickbait_hype: { enabled: true, threshold: 0.81, action: 'collapse' }, // custom threshold
+          implausible_tech: { enabled: true, threshold: 0.72, action: 'collapse' }, // v1 default -> 0.68
+          rehashed_old_tech: { enabled: false, threshold: 0.75, action: 'collapse' }, // disabled + v1 default -> disabled + 0.65
+          ai_reply_bot: { enabled: true, threshold: 0.78, action: 'stage_block' }, // custom threshold -> keep 0.78 + stage_block
+          engagement_bait: { enabled: true, threshold: 0.72, action: 'stage_block' }, // v1 threshold + custom action -> 0.65 + stage_block
+          toxic_shill_slop: { enabled: true, threshold: 0.75, action: 'collapse' }, // v1 default -> 0.68
+        },
+      },
+    });
+    expect(v1Customized.filter.dimensions.clickbait_hype.threshold).toBe(0.81);
+    expect(v1Customized.filter.dimensions.implausible_tech.threshold).toBe(0.68);
+    expect(v1Customized.filter.dimensions.rehashed_old_tech.enabled).toBe(false);
+    expect(v1Customized.filter.dimensions.rehashed_old_tech.threshold).toBe(0.65);
+    expect(v1Customized.filter.dimensions.ai_reply_bot.threshold).toBe(0.78);
+    expect(v1Customized.filter.dimensions.ai_reply_bot.action).toBe('stage_block');
+    expect(v1Customized.filter.dimensions.engagement_bait.threshold).toBe(0.65);
+    expect(v1Customized.filter.dimensions.engagement_bait.action).toBe('stage_block');
+    expect(v1Customized.filter.dimensions.toxic_shill_slop.threshold).toBe(0.68);
+
+    // 3. Unversioned legacy payload (schemaVersion missing while dimensions exist) migrates v1 defaults
+    const legacyUnversioned = sanitizeSettings({
+      filter: {
+        dimensions: {
+          ai_reply_bot: { enabled: true, threshold: 0.70, action: 'stage_block' },
+          clickbait_hype: { enabled: true, threshold: 0.72, action: 'collapse' },
+        },
+      },
+    });
+    expect(legacyUnversioned.filter.dimensions.ai_reply_bot.threshold).toBe(0.85);
+    expect(legacyUnversioned.filter.dimensions.ai_reply_bot.action).toBe('collapse');
+    expect(legacyUnversioned.filter.dimensions.clickbait_hype.threshold).toBe(0.65);
+
+    // 4. Explicit v2 user choices matching old v1 numbers are NOT overwritten
+    const explicitV2 = sanitizeSettings({
+      schemaVersion: 2,
+      filter: {
+        dimensions: {
+          clickbait_hype: { enabled: true, threshold: 0.72, action: 'collapse' },
+          ai_reply_bot: { enabled: true, threshold: 0.70, action: 'stage_block' },
+        },
+      },
+    });
+    expect(explicitV2.filter.dimensions.clickbait_hype.threshold).toBe(0.72);
+    expect(explicitV2.filter.dimensions.ai_reply_bot.threshold).toBe(0.70);
+    expect(explicitV2.filter.dimensions.ai_reply_bot.action).toBe('stage_block');
+  });
+
+  it('supports v0.2 contract types for promoted ads, OP replies, retweets, and following override IPC', () => {
+    const promotedSource: EvaluationSource = 'promoted_ad';
+    const tweet: Partial<NormalizedTweet> = {
+      tweetId: '2026001',
+      isPromoted: true,
+      repliedByOp: true,
+      retweetedByHandle: 'friend_dev',
+    };
+    const msg: RuntimeMessage = {
+      type: 'TOGGLE_FOLLOWING_PROTECTION_OVERRIDE',
+      handle: '@example_user',
+      unprotect: true,
+      tweetId: '2026001',
+    };
+    const resp: RuntimeMessageResponseMap['TOGGLE_FOLLOWING_PROTECTION_OVERRIDE'] = {
+      settings: toPublicSettings(DEFAULT_SETTINGS),
+      unprotected: true,
+    };
+
+    expect(promotedSource).toBe('promoted_ad');
+    expect(tweet.isPromoted).toBe(true);
+    expect(tweet.repliedByOp).toBe(true);
+    expect(tweet.retweetedByHandle).toBe('friend_dev');
+    expect(msg.type).toBe('TOGGLE_FOLLOWING_PROTECTION_OVERRIDE');
+    expect(resp.unprotected).toBe(true);
+  });
+
+  it('adds and removes normalized handles on whitelist and local mute lists', async () => {
+    await addHandleToList('whitelistHandles', '@Alice_Dev');
+    await addHandleToList('whitelistHandles', 'alice_dev'); // duplicate
+    await addHandleToList('localMuteHandles', '@ReplyBot01');
+
+    let settings = await getSettings();
+    expect(settings.filter.whitelistHandles).toEqual(['alice_dev']);
+    expect(settings.filter.localMuteHandles).toEqual(['replybot01']);
+
+    settings = await removeHandleFromList('localMuteHandles', 'REPLYBOT01');
+    expect(settings.filter.localMuteHandles).toEqual([]);
+  });
+
+  it('exports without API key by default and preserves existing key on import', async () => {
+    const saved = await saveSettings({
+      ...DEFAULT_SETTINGS,
+      api: { ...DEFAULT_SETTINGS.api, geminiApiKey: 'test-gemini-secret-key' },
+      filter: {
+        ...DEFAULT_SETTINGS.filter,
+        whitelistHandles: ['bob_eng'],
+      },
+    });
+
+    const redactedJson = exportSettingsJson(saved, false);
+    expect(redactedJson).not.toContain('test-gemini-secret-key');
+
+    const withKeyJson = exportSettingsJson(saved, true);
+    expect(withKeyJson).toContain('test-gemini-secret-key');
+
+    const imported = importSettingsJson(redactedJson, saved);
+    expect(imported.api.geminiApiKey).toBe('test-gemini-secret-key');
+    expect(imported.filter.whitelistHandles).toEqual(['bob_eng']);
+
+    expect(() => importSettingsJson('{invalid-json')).toThrow();
+  });
+
+  it('persists circuit breaker, batch state, and rolling action window counts', async () => {
+    const now = 1_700_000_000_000;
+    await setCircuitBreakerState({
+      tripped: true,
+      trippedAt: now,
+      resumeAt: now + 4 * 3600 * 1000,
+      reason: 'X returned 429 Too Many Requests',
+      httpStatus: 429,
+    });
+
+    const cb = await getCircuitBreakerState();
+    expect(cb.tripped).toBe(true);
+    expect(isCircuitBreakerActive(cb, now + 1000)).toBe(true);
+    expect(isCircuitBreakerActive(cb, now + 4 * 3600 * 1000 + 1)).toBe(false);
+
+    await setBatchExecutionState({
+      running: true,
+      paused: false,
+      actionType: 'block',
+      pendingHandles: ['@BotA', 'botb'],
+      totalCount: 2,
+      completedCount: 0,
+      failedCount: 0,
+      actionsLast15Min: 1,
+      actionsToday: 3,
+      startedAt: now,
+    });
+    const batch = await getBatchExecutionState();
+    expect(batch.pendingHandles).toEqual(['bota', 'botb']);
+    expect(batch.running).toBe(true);
+
+    // Record actions across 15m and 24h boundaries
+    await chrome.storage.local.set({
+      [XP_STORAGE_KEYS.RECENT_ACTION_TIMESTAMPS]: [
+        now - 25 * 3600 * 1000, // expired (>24h)
+        now - 2 * 3600 * 1000, // within 24h, outside 15m
+        now - 5 * 60 * 1000, // within 15m
+      ],
+    });
+    const before = await getActionWindowCounts(now);
+    expect(before).toEqual({ actionsLast15Min: 1, actionsToday: 2 });
+
+    const after = await recordNativeActionTimestamp(now);
+    expect(after).toEqual({ actionsLast15Min: 2, actionsToday: 3 });
+  });
+});
+
+// ----------------------------------------------------------------------------
+// IndexedDB Tests (`fake-indexeddb`)
+// ----------------------------------------------------------------------------
+
+describe('shared/db', () => {
+  beforeEach(async () => {
+    await resetDbConnectionForTests();
+    await clearAllData();
+  });
+
+  afterEach(async () => {
+    await clearAllData();
+    await resetDbConnectionForTests();
+  });
+
+  it('stores, batch-reads, lists hidden, and TTL-prunes tweet decisions', async () => {
+    const t1 = makeDecision('101', { evaluatedAt: 1_000, action: 'collapse' });
+    const t2 = makeDecision('102', { evaluatedAt: 5_000, action: 'keep', primaryReason: undefined });
+    const t3 = makeDecision('103', { evaluatedAt: 9_000, action: 'stage_block' });
+
+    await putTweetDecision(t1);
+    await putTweetDecisionsBatch([t2, t3]);
+
+    const single = await getTweetDecision('101');
+    expect(single?.primaryProbability).toBe(0.91);
+
+    const batch = await getTweetDecisionsBatch(['101', '103', 'missing', '101']);
+    expect(Object.keys(batch).sort()).toEqual(['101', '103']);
+
+    const recent = await getRecentEvaluations(10);
+    expect(recent.map((r) => r.tweetId)).toEqual(['103', '102', '101']);
+
+    const hidden = await getRecentHiddenEvaluations(10);
+    expect(hidden.map((r) => r.tweetId)).toEqual(['103', '101']);
+
+    // Prune items older than 6_000 when nowMs = 10_000 -> cutoff = 4_000 -> deletes t1 (1_000)
+    const deleted = await pruneExpiredDecisions(6_000, 10_000);
+    expect(deleted).toBe(1);
+    expect(await getTweetDecision('101')).toBeUndefined();
+    expect(await getTweetDecision('102')).toBeDefined();
+  });
+
+  it('caches and retrieves Stage-2 fact-check results', async () => {
+    const fc: FactCheckResult = {
+      tweetId: '999',
+      verdict: 'rehashed_old',
+      verdictLabelZh: '旧闻翻炒',
+      summaryZh: '该开源项目实际发布于 2023 年，并非今日新突破。',
+      timelineNoteZh: 'GitHub 首次发布时间：2023-06',
+      citations: [{ title: 'GitHub Repo', url: 'https://github.com/example/old-repo' }],
+      modelUsed: 'gemini-4-hydrogen',
+      checkedAt: Date.now(),
+    };
+
+    await putFactCheck(fc);
+    const loaded = await getFactCheck('999');
+    expect(loaded?.verdict).toBe('rehashed_old');
+    expect(loaded?.citations).toHaveLength(1);
+  });
+
+  it('tracks author repeat offenders and auto-escalates at threshold N', async () => {
+    const r1 = await recordAuthorFlag({
+      handle: '@HypeGuy',
+      displayName: 'Hype Guy',
+      reason: '博眼球 / 夸张标题党',
+      isHype: true,
+      tweetId: 't1',
+      repeatThreshold: 3,
+      autoLocalMute: true,
+      nowMs: 1000,
+    });
+    expect(r1.reputation.flaggedCount).toBe(1);
+    expect(r1.crossedThreshold).toBe(false);
+    expect(r1.justAutoLocalMuted).toBe(false);
+
+    const r2 = await recordAuthorFlag({
+      handle: 'hypeguy',
+      displayName: 'Hype Guy',
+      reason: 'AI 自动回复 Bot',
+      isAiBot: true,
+      tweetId: 't2',
+      repeatThreshold: 3,
+      autoLocalMute: true,
+      nowMs: 2000,
+    });
+    expect(r2.reputation.flaggedCount).toBe(2);
+    expect(r2.crossedThreshold).toBe(false);
+
+    const r3 = await recordAuthorFlag({
+      handle: 'HypeGuy',
+      displayName: 'Hype Guy',
+      reason: '旧技术装新发现',
+      isHype: true,
+      tweetId: 't3',
+      repeatThreshold: 3,
+      autoLocalMute: true,
+      nowMs: 3000,
+    });
+    expect(r3.reputation.flaggedCount).toBe(3);
+    expect(r3.reputation.aiBotFlags).toBe(1);
+    expect(r3.reputation.hypeFlags).toBe(2);
+    expect(r3.crossedThreshold).toBe(true);
+    expect(r3.justAutoLocalMuted).toBe(true);
+    expect(r3.reputation.autoLocalMuted).toBe(true);
+
+    const offenders = await getTopRepeatOffenders(10, 2);
+    expect(offenders).toHaveLength(1);
+    expect(offenders[0]?.handleLower).toBe('hypeguy');
+
+    // Trusting author clears autoLocalMuted
+    const trusted = await recordAuthorTrust({ handle: '@HypeGuy' });
+    expect(trusted.trustedCount).toBe(1);
+    expect(trusted.autoLocalMuted).toBe(false);
+    expect((await getAuthorReputation('hypeguy'))?.autoLocalMuted).toBe(false);
+  });
+
+  it('manages staging queue deduplication, status updates, and terminal state preservation', async () => {
+    const item = await upsertStagingQueueItem(
+      {
+        handle: '@BotAlpha',
+        displayName: 'Bot Alpha',
+        reason: 'AI 自动回复 Bot',
+        dimensionId: 'ai_reply_bot',
+        confidence: 0.88,
+        sourceTweetId: '500',
+        sourceTweetSnippet: 'Spot on! This changes everything!',
+        flaggedCount: 1,
+      },
+      1000,
+    );
+    expect(item.handleLower).toBe('botalpha');
+    expect(item.status).toBe('pending');
+
+    await updateStagingQueueStatus('botalpha', 'blocked', { executedAt: 2000, nowMs: 2000 });
+
+    // Re-upserting without explicit status preserves terminal 'blocked' status
+    const reupserted = await upsertStagingQueueItem(
+      {
+        handle: 'BotAlpha',
+        displayName: 'Bot Alpha',
+        reason: 'AI 自动回复 Bot',
+        confidence: 0.94,
+        sourceTweetId: '501',
+        sourceTweetSnippet: 'Great insight!',
+        flaggedCount: 2,
+      },
+      3000,
+    );
+    expect(reupserted.status).toBe('blocked');
+    expect(reupserted.confidence).toBe(0.94);
+
+    const pendingOnly = await listStagingQueue(['pending']);
+    expect(pendingOnly).toHaveLength(0);
+
+    const blockedOnly = await listStagingQueue(['blocked']);
+    expect(blockedOnly).toHaveLength(1);
+
+    await removeStagingQueueItem('botalpha');
+    expect(await getStagingQueueItem('botalpha')).toBeUndefined();
+  });
+
+  it('records and prunes audit entries and accumulates daily usage stats', async () => {
+    for (let i = 1; i <= 5; i++) {
+      await appendAuditEntry({
+        timestamp: i * 1000,
+        action: 'native_block',
+        handle: `bot_${i}`,
+        method: 'dom_visible',
+        success: true,
+      });
+    }
+
+    const recent = await listRecentAuditEntries(3);
+    expect(recent.map((e) => e.handle)).toEqual(['bot_5', 'bot_4', 'bot_3']);
+
+    const pruned = await pruneAuditLog(2);
+    expect(pruned).toBe(3);
+    expect((await listRecentAuditEntries(10)).map((e) => e.handle)).toEqual(['bot_5', 'bot_4']);
+
+    await incrementDailyUsage(
+      {
+        textInputTokens: 450,
+        imageInputTokens: 280,
+        stage1Calls: 1,
+        hiddenTweets: 1,
+        estimatedCostUsd: 0.000073,
+      },
+      '2026-12-14',
+    );
+    await incrementDailyUsage(
+      {
+        textInputTokens: 300,
+        stage1Calls: 1,
+        cacheHits: 2,
+        estimatedCostUsd: 0.00003,
+      },
+      '2026-12-14',
+    );
+
+    const day = await getDailyUsage('2026-12-14');
+    expect(day.textInputTokens).toBe(750);
+    expect(day.imageInputTokens).toBe(280);
+    expect(day.stage1Calls).toBe(2);
+    expect(day.cacheHits).toBe(2);
+    expect(day.estimatedCostUsd).toBeCloseTo(0.000103, 6);
+
+    const week = await getRecentDailyUsage(7, new Date('2026-12-14T12:00:00').getTime());
+    expect(week).toHaveLength(7);
+    expect(week[6]?.date).toBe('2026-12-14');
+    expect(week[6]?.stage1Calls).toBe(2);
+  });
+});

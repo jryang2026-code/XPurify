@@ -1,0 +1,388 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  DecisionApiError,
+  callDecisionsApi,
+  fetchImageAsInlineBase64,
+  inferImageMimeType,
+  testApiKey,
+} from '@background/decision-client';
+import { GEMINI_API_CONFIG } from '@shared/constants';
+
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+}
+
+describe('background/decision-client', () => {
+  it('sends POST /v1beta/decisions with x-goog-api-key and parses noul/choice/score + modality usage', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe(GEMINI_API_CONFIG.DECISIONS_ENDPOINT);
+      expect(init?.method).toBe('POST');
+      const headers = init?.headers as Record<string, string>;
+      expect(headers['x-goog-api-key']).toBe('test-gemini-auth-key-001');
+      expect(headers['Content-Type']).toBe('application/json');
+
+      return jsonResponse({
+        answers: {
+          q_noul: { type: 'noul', noul: 0.91, confidence: 0.91 },
+          q_choice: {
+            type: 'choice',
+            choice: 'bot',
+            probabilities: { bot: 0.88, human: 0.12 },
+            confidence: 0.88,
+          },
+          q_score: {
+            type: 'score',
+            score: 1.7,
+            probabilities: { '0': 0.1, '1': 0.1, '2': 0.8 },
+            legend: { '0': 'low', '1': 'mid', '2': 'high' },
+            confidence: 0.8,
+          },
+        },
+        usage: {
+          total_input_tokens: 680,
+          input_tokens_by_modality: [
+            { modality: 'text', tokens: 400 },
+            { modality: 'image', tokens: 280 },
+          ],
+          total_output_tokens: 0,
+          total_tokens: 680,
+        },
+      });
+    }) as unknown as typeof fetch;
+
+    const result = await callDecisionsApi({
+      apiKey: 'test-gemini-auth-key-001',
+      fetchImpl: fetchMock,
+      request: {
+        model: 'gemini-decision-1',
+        input: 'Sample tweet',
+        questions: {
+          q_noul: { type: 'noul', instructions: 'Is spam?' },
+          q_choice: {
+            type: 'choice',
+            instructions: 'Classify author',
+            criteria: { bot: 'Bot', human: 'Human' },
+          },
+          q_score: {
+            type: 'score',
+            instructions: 'Rate hype',
+            criteria: ['low', 'mid', 'high'],
+          },
+        },
+      },
+    });
+
+    expect(result.answers.q_noul).toEqual({ type: 'noul', noul: 0.91, confidence: 0.91 });
+    expect(result.answers.q_choice?.type).toBe('choice');
+    expect(result.answers.q_score?.type).toBe('score');
+    expect(result.usage).toEqual({
+      totalInputTokens: 680,
+      textInputTokens: 400,
+      imageInputTokens: 280,
+      totalOutputTokens: 0,
+    });
+  });
+
+  it('infers MIME types from X pbs.twimg.com query params and falls back from image URI to inline base64 on fetch error', async () => {
+    expect(inferImageMimeType('https://pbs.twimg.com/media/abc?format=png&name=small')).toBe(
+      'image/png',
+    );
+    expect(inferImageMimeType('https://pbs.twimg.com/media/abc?format=webp&name=medium')).toBe(
+      'image/webp',
+    );
+    expect(inferImageMimeType('https://pbs.twimg.com/media/abc.jpg')).toBe('image/jpeg');
+
+    const seenDecisionBodies: Array<Record<string, unknown>> = [];
+    let callCount = 0;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('https://pbs.twimg.com/')) {
+        const bytes = new Uint8Array([137, 80, 78, 71]); // mock PNG header
+        return new Response(bytes, {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }
+
+      callCount++;
+      const parsed = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      seenDecisionBodies.push(parsed);
+
+      if (callCount === 1) {
+        return jsonResponse(
+          {
+            error: {
+              code: 'invalid_request',
+              message: 'Failed to retrieve image from external URI: pbs.twimg.com timeout',
+            },
+          },
+          400,
+        );
+      }
+
+      return jsonResponse({
+        answers: { clickbait_hype: { type: 'noul', noul: 0.84, confidence: 0.84 } },
+        usage: {
+          total_input_tokens: 480,
+          input_tokens_by_modality: [
+            { modality: 'text', tokens: 200 },
+            { modality: 'image', tokens: 280 },
+          ],
+          total_output_tokens: 0,
+        },
+      });
+    }) as unknown as typeof fetch;
+
+    const res = await callDecisionsApi({
+      apiKey: 'test-gemini-key-002',
+      fetchImpl: fetchMock,
+      sleepImpl: async () => undefined,
+      request: {
+        model: 'gemini-decision-1',
+        input: [
+          { type: 'text', text: 'Tweet text\n' },
+          {
+            type: 'image',
+            uri: 'https://pbs.twimg.com/media/xyz?format=png&name=small',
+            mime_type: 'image/png',
+            resolution: 'low',
+          },
+        ],
+        questions: {
+          clickbait_hype: { type: 'noul', instructions: 'Clickbait?' },
+        },
+      },
+    });
+
+    expect(res.answers.clickbait_hype).toEqual({
+      type: 'noul',
+      noul: 0.84,
+      confidence: 0.84,
+    });
+    expect(seenDecisionBodies).toHaveLength(2);
+    const secondInput = seenDecisionBodies[1]?.input as Array<Record<string, unknown>>;
+    expect(secondInput[1]?.uri).toBeUndefined();
+    expect(typeof secondInput[1]?.data).toBe('string');
+    expect((secondInput[1]?.data as string).length).toBeGreaterThan(0);
+    expect(secondInput[1]?.resolution).toBe('low');
+  });
+
+  it('detects input safety blocks on both HTTP 400 and HTTP 200 prompt_feedback without retrying', async () => {
+    const fetch400 = vi.fn(async () =>
+      jsonResponse(
+        {
+          error: {
+            code: 'image_safety',
+            message: 'Request blocked due to unsafe image content.',
+          },
+        },
+        400,
+      ),
+    ) as unknown as typeof fetch;
+
+    await expect(
+      callDecisionsApi({
+        apiKey: 'key',
+        fetchImpl: fetch400,
+        sleepImpl: async () => undefined,
+        request: {
+          model: 'gemini-decision-1',
+          input: 'nsfw content',
+          questions: { q1: { type: 'noul', instructions: 'Check?' } },
+        },
+      }),
+    ).rejects.toSatisfy(
+      (e: unknown) =>
+        e instanceof DecisionApiError && e.isSafetyBlock && !e.retryable && e.errorCode === 'image_safety',
+    );
+    expect(fetch400).toHaveBeenCalledTimes(1);
+
+    const fetch200Blocked = vi.fn(async () =>
+      jsonResponse({
+        answers: {},
+        prompt_feedback: {
+          block_reason: 'prohibited_content',
+          block_reason_message: 'Blocked by input policy',
+        },
+      }),
+    ) as unknown as typeof fetch;
+
+    await expect(
+      callDecisionsApi({
+        apiKey: 'key',
+        fetchImpl: fetch200Blocked,
+        sleepImpl: async () => undefined,
+        request: {
+          model: 'gemini-decision-1',
+          input: 'blocked',
+          questions: { q1: { type: 'noul', instructions: 'Check?' } },
+        },
+      }),
+    ).rejects.toSatisfy(
+      (e: unknown) =>
+        e instanceof DecisionApiError &&
+        e.isSafetyBlock &&
+        e.errorCode === 'prohibited_content',
+    );
+  });
+
+  it('retries 429/503 honoring Retry-After and NEVER retries 401/402/403', async () => {
+    const slept: number[] = [];
+    let attempt = 0;
+    const fetch429ThenOk = vi.fn(async () => {
+      attempt++;
+      if (attempt === 1) {
+        return jsonResponse(
+          { error: { code: 'rate_limit_exceeded', message: 'Too fast' } },
+          429,
+          { 'Retry-After': '1' },
+        );
+      }
+      return jsonResponse({
+        answers: { q1: { type: 'noul', noul: 0.12, confidence: 0.88 } },
+        usage: { total_input_tokens: 90, total_output_tokens: 0 },
+      });
+    }) as unknown as typeof fetch;
+
+    const res = await callDecisionsApi({
+      apiKey: 'key',
+      fetchImpl: fetch429ThenOk,
+      sleepImpl: async (ms) => {
+        slept.push(ms);
+      },
+      request: {
+        model: 'gemini-decision-1',
+        input: 'hello',
+        questions: { q1: { type: 'noul', instructions: 'Check?' } },
+      },
+    });
+    expect(res.answers.q1).toEqual({ type: 'noul', noul: 0.12, confidence: 0.88 });
+    expect(fetch429ThenOk).toHaveBeenCalledTimes(2);
+    expect(slept).toEqual([1000]);
+
+    for (const status of [401, 402, 403]) {
+      const noRetryFetch = vi.fn(async () =>
+        jsonResponse({ error: { code: 'authentication', message: 'denied' } }, status),
+      ) as unknown as typeof fetch;
+
+      await expect(
+        callDecisionsApi({
+          apiKey: 'key',
+          fetchImpl: noRetryFetch,
+          sleepImpl: async () => undefined,
+          request: {
+            model: 'gemini-decision-1',
+            input: 'hello',
+            questions: { q1: { type: 'noul', instructions: 'Check?' } },
+          },
+        }),
+      ).rejects.toBeInstanceOf(DecisionApiError);
+      expect(noRetryFetch).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('testApiKey returns latency on success and 2026 Authorization Key diagnostic on 401', async () => {
+    const emptyRes = await testApiKey('   ');
+    expect(emptyRes.valid).toBe(false);
+
+    const okFetch = vi.fn(async () =>
+      jsonResponse({
+        answers: { health_check: { type: 'noul', noul: 0.98, confidence: 0.98 } },
+        usage: { total_input_tokens: 42, total_output_tokens: 0 },
+      }),
+    ) as unknown as typeof fetch;
+
+    const okRes = await testApiKey('test-gemini-valid-key', { fetchImpl: okFetch });
+    expect(okRes.valid).toBe(true);
+    expect(okRes.latencyMs).toBeGreaterThanOrEqual(1);
+    expect(okRes.message).toContain('42 输入 tokens');
+
+    const fail401Fetch = vi.fn(async () =>
+      jsonResponse({ error: { code: 'authentication', message: 'API key not valid' } }, 401),
+    ) as unknown as typeof fetch;
+
+    const failRes = await testApiKey('test-gemini-unrestricted-key', { fetchImpl: fail401Fetch });
+    expect(failRes.valid).toBe(false);
+    expect(failRes.message).toContain('Authorization Key');
+    expect(failRes.message).toContain('Generative Language API');
+  });
+
+  it('binds default globalThis.fetch to WorkerGlobalScope so strict WebIDL brand checks never throw Illegal invocation', async () => {
+    const originalFetch = globalThis.fetch;
+    let calls = 0;
+
+    // Mimics Chrome MV3 WorkerGlobalScope.prototype.fetch strict `this === globalThis` brand check
+    const brandCheckedFetch = function (
+      this: unknown,
+      input: RequestInfo | URL,
+    ): Promise<Response> {
+      if (this !== globalThis) {
+        throw new TypeError(
+          "Failed to execute 'fetch' on 'WorkerGlobalScope': Illegal invocation",
+        );
+      }
+      calls++;
+      const url = String(input);
+      if (url.startsWith('https://pbs.twimg.com/')) {
+        return Promise.resolve(
+          new Response(new Uint8Array([137, 80, 78, 71]), {
+            status: 200,
+            headers: { 'Content-Type': 'image/png' },
+          }),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          answers: {
+            health_check: { type: 'noul', noul: 0.99, confidence: 0.99 },
+            q1: { type: 'noul', noul: 0.2, confidence: 0.8 },
+          },
+          usage: { total_input_tokens: 55, total_output_tokens: 0 },
+        }),
+      );
+    } as unknown as typeof fetch;
+
+    globalThis.fetch = brandCheckedFetch;
+    try {
+      // 1. testApiKey via default globalThis.fetch path
+      const probe = await testApiKey('test-gemini-brand-check-key');
+      expect(probe.valid).toBe(true);
+
+      // 2. callDecisionsApi via default globalThis.fetch path
+      const decisionRes = await callDecisionsApi({
+        apiKey: 'test-gemini-brand-check-key',
+        request: {
+          model: 'gemini-decision-1',
+          input: 'Normal builder post',
+          questions: { q1: { type: 'noul', instructions: 'Clickbait?' } },
+        },
+      });
+      expect(decisionRes.answers.q1).toEqual({ type: 'noul', noul: 0.2, confidence: 0.8 });
+
+      // 3. callDecisionsApi when caller explicitly forwards globalThis.fetch
+      const explicitRes = await callDecisionsApi({
+        apiKey: 'test-gemini-brand-check-key',
+        fetchImpl: globalThis.fetch,
+        request: {
+          model: 'gemini-decision-1',
+          input: 'Explicit fetch ref',
+          questions: { q1: { type: 'noul', instructions: 'Clickbait?' } },
+        },
+      });
+      expect(explicitRes.answers.q1?.type).toBe('noul');
+
+      // 4. fetchImageAsInlineBase64 via default globalThis.fetch path
+      const img = await fetchImageAsInlineBase64('https://pbs.twimg.com/media/test.png');
+      expect(img?.mimeType).toBe('image/png');
+      expect(img?.data.length).toBeGreaterThan(0);
+
+      expect(calls).toBe(4);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});

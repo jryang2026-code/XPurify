@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --xp-bg: #0b0f14;
+  --xp-surface: #11161d;
+  --xp-surface-elevated: #161d26;
+  --xp-border: rgba(148, 163, 184, 0.14);
+  --xp-border-strong: rgba(148, 163, 184, 0.24);
+  --xp-accent: #1d9bf0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--xp-bg);
+  color: #e6edf3;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.xp-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek dark scrollbar for compact extension views */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.38);
+}
+
+/* Custom dark range slider styling */
+input[type="range"].xp-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.2);
+  outline: none;
+}
+
+input[type="range"].xp-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background: #1d9bf0;
+  border: 2px solid #0b0f14;
+  box-shadow: 0 0 0 1px rgba(29, 155, 240, 0.5);
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+input[type="range"].xp-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+  background: #38bdf8;
+}
+
+input[type="range"].xp-slider-emerald::-webkit-slider-thumb {
+  background: #10b981;
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.5);
+}
+
+input[type="range"].xp-slider-emerald::-webkit-slider-thumb:hover {
+  background: #34d399;
+}
+
+input[type="range"].xp-slider:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

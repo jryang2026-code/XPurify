@@ -1,0 +1,620 @@
+/* ============================================================================
+   XPurify In-Feed Content Styles
+   Supports X.com Light, Dim, and Dark (Lights Out) themes.
+   CRITICAL: Never sets `display: none` or overrides `position`/`transform` on
+   `div[data-testid="cellInnerDiv"]` to preserve X's virtualized scroller.
+   ============================================================================ */
+
+:root,
+:root.xp-theme-dark {
+  --xp-bg: #11161d;
+  --xp-bg-elevated: #161c24;
+  --xp-bg-hover: #1e2631;
+  --xp-border: rgba(255, 255, 255, 0.1);
+  --xp-border-strong: rgba(255, 255, 255, 0.16);
+  --xp-text: #e7e9ea;
+  --xp-text-muted: #8b98a5;
+  --xp-accent: #1d9bf0;
+  --xp-accent-bg: rgba(29, 155, 240, 0.14);
+  --xp-emerald: #22c55e;
+  --xp-emerald-bg: rgba(34, 197, 94, 0.14);
+  --xp-amber: #f59e0b;
+  --xp-amber-bg: rgba(245, 158, 11, 0.15);
+  --xp-orange: #fb923c;
+  --xp-orange-bg: rgba(251, 146, 60, 0.15);
+  --xp-rose: #f43f5e;
+  --xp-rose-bg: rgba(244, 63, 94, 0.16);
+  --xp-purple: #a855f7;
+  --xp-purple-bg: rgba(168, 85, 247, 0.16);
+  --xp-slate: #94a3b8;
+  --xp-slate-bg: rgba(148, 163, 184, 0.14);
+  --xp-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
+}
+
+:root.xp-theme-dim {
+  --xp-bg: #192734;
+  --xp-bg-elevated: #203140;
+  --xp-bg-hover: #263a4d;
+  --xp-border: rgba(255, 255, 255, 0.11);
+  --xp-border-strong: rgba(255, 255, 255, 0.18);
+  --xp-text: #f7f9f9;
+  --xp-text-muted: #8b98a5;
+  --xp-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+:root.xp-theme-light {
+  --xp-bg: #f7f9f9;
+  --xp-bg-elevated: #ffffff;
+  --xp-bg-hover: #eff3f4;
+  --xp-border: rgba(15, 20, 25, 0.1);
+  --xp-border-strong: rgba(15, 20, 25, 0.16);
+  --xp-text: #0f1419;
+  --xp-text-muted: #536471;
+  --xp-accent: #1d9bf0;
+  --xp-accent-bg: rgba(29, 155, 240, 0.11);
+  --xp-emerald: #15803d;
+  --xp-emerald-bg: rgba(22, 163, 74, 0.12);
+  --xp-amber: #b45309;
+  --xp-amber-bg: rgba(245, 158, 11, 0.14);
+  --xp-orange: #c2410c;
+  --xp-orange-bg: rgba(249, 115, 22, 0.14);
+  --xp-rose: #be123c;
+  --xp-rose-bg: rgba(244, 63, 94, 0.12);
+  --xp-purple: #7e22ce;
+  --xp-purple-bg: rgba(168, 85, 247, 0.12);
+  --xp-slate: #475569;
+  --xp-slate-bg: rgba(100, 116, 139, 0.12);
+  --xp-shadow: 0 4px 14px rgba(15, 20, 25, 0.1);
+}
+
+/* ----------------------------------------------------------------------------
+   Inner article visual collapse states (NEVER applied to cellInnerDiv / div[role="article"] / li)
+   ---------------------------------------------------------------------------- */
+
+article.xp-article-collapsed,
+article.xp-article-full-hide {
+  height: 0 !important;
+  min-height: 0 !important;
+  max-height: 0 !important;
+  overflow: hidden !important;
+  margin: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  border-width: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+article.xp-article-blurred {
+  filter: blur(6px);
+  opacity: 0.34;
+  pointer-events: none;
+  user-select: none;
+  transition: filter 0.18s ease, opacity 0.18s ease;
+}
+
+.xp-full-hide-line {
+  height: 2px;
+  width: 100%;
+  background: var(--xp-border);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* ----------------------------------------------------------------------------
+   ~34px Compact Collapsed Placeholder Pill Bar
+   ---------------------------------------------------------------------------- */
+
+.xp-pill-bar {
+  position: relative;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  margin: 4px 12px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--xp-bg);
+  border: 1px solid var(--xp-border);
+  color: var(--xp-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  line-height: 1.3;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.xp-pill-bar:hover {
+  border-color: var(--xp-border-strong);
+}
+
+.xp-pill-bar.xp-is-expanded {
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
+  border-color: var(--xp-border-strong);
+}
+
+.xp-pill-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.xp-shield-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.xp-icon {
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+.xp-reason-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.xp-mini-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.xp-pill-handle {
+  color: var(--xp-text-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.xp-pill-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+/* Color tones */
+.xp-tone-amber {
+  color: var(--xp-amber);
+}
+.xp-reason-badge.xp-tone-amber,
+.xp-mini-tag.xp-tone-amber {
+  background: var(--xp-amber-bg);
+}
+
+.xp-tone-orange {
+  color: var(--xp-orange);
+}
+.xp-reason-badge.xp-tone-orange,
+.xp-mini-tag.xp-tone-orange {
+  background: var(--xp-orange-bg);
+}
+
+.xp-tone-rose,
+.xp-tone-red {
+  color: var(--xp-rose);
+}
+.xp-reason-badge.xp-tone-rose,
+.xp-reason-badge.xp-tone-red,
+.xp-mini-tag.xp-tone-rose,
+.xp-mini-tag.xp-tone-red {
+  background: var(--xp-rose-bg);
+}
+
+.xp-tone-purple {
+  color: var(--xp-purple);
+}
+.xp-reason-badge.xp-tone-purple,
+.xp-mini-tag.xp-tone-purple {
+  background: var(--xp-purple-bg);
+}
+
+.xp-tone-sky {
+  color: var(--xp-accent);
+}
+.xp-reason-badge.xp-tone-sky,
+.xp-mini-tag.xp-tone-sky {
+  background: var(--xp-accent-bg);
+}
+
+.xp-tone-emerald {
+  color: var(--xp-emerald);
+}
+.xp-reason-badge.xp-tone-emerald,
+.xp-mini-tag.xp-tone-emerald {
+  background: var(--xp-emerald-bg);
+}
+
+.xp-tone-slate {
+  color: var(--xp-slate);
+}
+.xp-reason-badge.xp-tone-slate,
+.xp-mini-tag.xp-tone-slate {
+  background: var(--xp-slate-bg);
+}
+
+/* ----------------------------------------------------------------------------
+   Micro-Buttons
+   ---------------------------------------------------------------------------- */
+
+.xp-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--xp-text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.xp-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.xp-btn-ghost {
+  color: var(--xp-text);
+  background: var(--xp-bg-elevated);
+  border-color: var(--xp-border);
+}
+.xp-btn-ghost:hover:not(:disabled) {
+  background: var(--xp-bg-hover);
+  border-color: var(--xp-border-strong);
+}
+
+.xp-btn-trust {
+  color: var(--xp-emerald);
+}
+.xp-btn-trust:hover:not(:disabled) {
+  background: var(--xp-emerald-bg);
+}
+
+.xp-btn-danger {
+  color: var(--xp-rose);
+}
+.xp-btn-danger:hover:not(:disabled) {
+  background: var(--xp-rose-bg);
+}
+
+.xp-btn-staged {
+  color: var(--xp-purple);
+  background: var(--xp-purple-bg);
+}
+
+.xp-btn-accent {
+  color: var(--xp-accent);
+}
+.xp-btn-accent:hover:not(:disabled) {
+  background: var(--xp-accent-bg);
+}
+
+.xp-btn-unprotect {
+  color: var(--xp-amber);
+}
+.xp-btn-unprotect:hover:not(:disabled) {
+  background: var(--xp-amber-bg);
+}
+
+.xp-btn-close {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  justify-content: center;
+  font-size: 15px;
+  color: var(--xp-text-muted);
+}
+.xp-btn-close:hover {
+  color: var(--xp-text);
+  background: var(--xp-bg-hover);
+}
+
+/* ----------------------------------------------------------------------------
+   Hover Quick-Action Bar & Normal-Flow Builder Footer Chip (v0.2 Zero Overlap)
+   - .xp-hover-bar sits directly below top-right Grok / `···` (top: 34px; right: 12px; bottom: auto)
+     -> clears 100% of author/handle/timestamp/Grok/`···`, footer metrics, AND video controls
+   - .xp-builder-badge renders in normal document flow below the metrics bar (margin: -2px 12px 8px 64px)
+     -> 0% overlap with Views counter, Bookmark/Share, header, text, or video
+   ---------------------------------------------------------------------------- */
+
+.xp-hover-bar {
+  position: absolute;
+  top: 34px;
+  right: 12px;
+  bottom: auto;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+}
+
+div[role="article"] > .xp-hover-bar {
+  position: absolute;
+  top: 34px;
+  right: 12px;
+  bottom: auto;
+  z-index: 25;
+}
+
+.xp-builder-badge {
+  position: relative;
+  z-index: 10;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin: -2px 12px 8px 64px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--xp-emerald-bg);
+  color: var(--xp-emerald);
+  border: 1px solid rgba(34, 197, 94, 0.28);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  opacity: 0.85;
+  transition: opacity 0.15s ease;
+}
+
+.xp-hover-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 8px;
+  background: var(--xp-bg-elevated);
+  border: 1px solid var(--xp-border-strong);
+  box-shadow: var(--xp-shadow);
+  opacity: 0;
+  transform: translateY(-2px);
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+div[data-testid="cellInnerDiv"].xp-cell-has-hover:hover .xp-hover-controls,
+div[role="article"].xp-cell-has-hover:hover .xp-hover-controls,
+.xp-hover-bar:focus-within .xp-hover-controls {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+div[data-testid="cellInnerDiv"].xp-cell-has-hover:hover .xp-builder-badge,
+div[role="article"].xp-cell-has-hover:hover .xp-builder-badge {
+  opacity: 1;
+}
+
+/* ----------------------------------------------------------------------------
+   Inline Stage-2 Fact-Check Card
+   ---------------------------------------------------------------------------- */
+
+.xp-fact-check-card {
+  position: relative;
+  z-index: 10;
+  box-sizing: border-box;
+  margin: 6px 12px 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--xp-bg-elevated);
+  border: 1px solid var(--xp-border-strong);
+  color: var(--xp-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.xp-fc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.xp-fc-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.xp-fc-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.xp-fc-verdict {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.xp-verdict-verified {
+  color: var(--xp-emerald);
+  background: var(--xp-emerald-bg);
+}
+
+.xp-verdict-rehashed_old {
+  color: var(--xp-orange);
+  background: var(--xp-orange-bg);
+}
+
+.xp-verdict-exaggerated_false {
+  color: var(--xp-rose);
+  background: var(--xp-rose-bg);
+}
+
+.xp-verdict-unverifiable {
+  color: var(--xp-slate);
+  background: var(--xp-slate-bg);
+}
+
+.xp-fc-model-tag {
+  color: var(--xp-text-muted);
+  font-size: 11px;
+}
+
+.xp-fc-spinner {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--xp-accent);
+  animation: xp-pulse 1s ease-in-out infinite;
+}
+
+.xp-fc-loading-text {
+  color: var(--xp-text-muted);
+  font-size: 12px;
+}
+
+.xp-fc-summary {
+  margin: 0 0 6px;
+  color: var(--xp-text);
+  white-space: pre-wrap;
+}
+
+.xp-fc-error {
+  margin: 0;
+  color: var(--xp-rose);
+}
+
+.xp-fc-timeline {
+  margin-bottom: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--xp-bg);
+  border: 1px solid var(--xp-border);
+  color: var(--xp-text-muted);
+  font-size: 11.5px;
+}
+
+.xp-fc-citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.xp-fc-citation-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--xp-bg);
+  border: 1px solid var(--xp-border);
+  color: var(--xp-accent);
+  text-decoration: none;
+  font-size: 11px;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.xp-fc-citation-link:hover {
+  border-color: var(--xp-accent);
+  background: var(--xp-accent-bg);
+}
+
+.xp-fc-citation-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.xp-fc-citation-host {
+  color: var(--xp-text-muted);
+  font-size: 10.5px;
+  flex: 0 0 auto;
+}
+
+.xp-fc-grounding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--xp-border);
+}
+
+.xp-fc-grounding-label {
+  color: var(--xp-text-muted);
+  font-size: 11px;
+}
+
+.xp-fc-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--xp-bg);
+  border: 1px solid var(--xp-border);
+  color: var(--xp-text-muted);
+  text-decoration: none;
+  font-size: 11px;
+}
+.xp-fc-chip:hover {
+  color: var(--xp-accent);
+  border-color: var(--xp-accent);
+}
+
+/* Scroll-to-tweet highlight pulse */
+@keyframes xp-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+.xp-scroll-highlight {
+  outline: 2px solid var(--xp-accent);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
