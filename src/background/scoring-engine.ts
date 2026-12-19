@@ -965,9 +965,12 @@ export async function evaluateTweetsPipeline(
     await putTweetDecisionsBatch(decisionsToPersist);
   }
 
+  const decisionInputUsdPer1M =
+    GEMINI_API_CONFIG.DECISION_MODELS[settings.api.decisionModel]?.inputUsdPer1M ??
+    GEMINI_API_CONFIG.DECISION_PAID_INPUT_USD_PER_1M;
   const estimatedCostUsd =
     settings.api.apiTier === 'paid' && totalInputTokens > 0
-      ? (totalInputTokens / 1_000_000) * GEMINI_API_CONFIG.DECISION_PAID_INPUT_USD_PER_1M
+      ? (totalInputTokens / 1_000_000) * decisionInputUsdPer1M
       : 0;
 
   if (

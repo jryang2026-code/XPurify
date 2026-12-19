@@ -202,7 +202,7 @@ export function StatsAndCostTab({
           {/* Stage-1 & Stage-2 */}
           <div className="grid grid-cols-2 gap-2 pt-1">
             <div className="rounded-lg border border-slate-800/80 bg-[#0B0F14]/80 px-2.5 py-2">
-              <div className="text-[10px] text-slate-400">Stage-1 判定 (decision-1)</div>
+              <div className="text-[10px] text-slate-400">Stage-1 判定 (Decisions)</div>
               <div className="xp-tabular mt-0.5 text-sm font-semibold text-slate-100">
                 {todayStats.stage1Calls} 次
               </div>

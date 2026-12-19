@@ -899,4 +899,78 @@ describe('background/block-queue & router', () => {
       'noisyfollowed',
     );
   });
+
+  it('routes TEST_API_KEY with explicit decisionModel override, saved settings fallback, and blocks x.com senders', async () => {
+    const contentSender = {
+      url: 'https://x.com/home',
+      tab: { id: 101 },
+    } as unknown as chrome.runtime.MessageSender;
+    const optionsSender = {
+      url: 'chrome-extension://abcdef123456/options.html',
+    } as unknown as chrome.runtime.MessageSender;
+
+    const forbidden = await handleRuntimeMessage(
+      { type: 'TEST_API_KEY', decisionModel: 'gemini-decision-1' },
+      contentSender,
+    );
+    expect(forbidden.ok).toBe(false);
+    if (!forbidden.ok) {
+      expect(forbidden.code).toBe('forbidden');
+    }
+
+    const originalFetch = globalThis.fetch;
+    const seenModels: string[] = [];
+    globalThis.fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { model?: string };
+      seenModels.push(String(body.model ?? ''));
+      return new Response(
+        JSON.stringify({
+          answers: { health_check: { type: 'noul', noul: 1, confidence: 1 } },
+          usage: { total_input_tokens: 36, total_output_tokens: 0 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      // 1. Default saved setting is gemini-decision-2
+      const defaultRes = await handleRuntimeMessage({ type: 'TEST_API_KEY' }, optionsSender);
+      expect(defaultRes.ok).toBe(true);
+      if (defaultRes.ok) {
+        expect(defaultRes.valid).toBe(true);
+        expect(defaultRes.message).toContain('gemini-decision-2');
+      }
+
+      // 2. Explicit decisionModel override in TEST_API_KEY message (e.g. unsaved dropdown selection)
+      const overrideRes = await handleRuntimeMessage(
+        { type: 'TEST_API_KEY', decisionModel: 'gemini-decision-1' },
+        optionsSender,
+      );
+      expect(overrideRes.ok).toBe(true);
+      if (overrideRes.ok) {
+        expect(overrideRes.valid).toBe(true);
+        expect(overrideRes.message).toContain('gemini-decision-1');
+      }
+
+      // 3. Omitting decisionModel after saving gemini-decision-1 uses persisted setting
+      await handleRuntimeMessage(
+        { type: 'UPDATE_SETTINGS', patch: { api: { decisionModel: 'gemini-decision-1' } } },
+        optionsSender,
+      );
+      const savedV1Res = await handleRuntimeMessage({ type: 'TEST_API_KEY' }, optionsSender);
+      expect(savedV1Res.ok).toBe(true);
+      if (savedV1Res.ok) {
+        expect(savedV1Res.valid).toBe(true);
+        expect(savedV1Res.message).toContain('gemini-decision-1');
+      }
+
+      expect(seenModels).toEqual([
+        'gemini-decision-2',
+        'gemini-decision-1',
+        'gemini-decision-1',
+      ]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

@@ -182,7 +182,7 @@ export function CustomRulesSection({
       {/* Zero-extra-latency Explanation + One-click Presets */}
       <SectionCard
         title="一键预设规则模板"
-        subtitle="所有自定义自然语言规则都会直接编译为 gemini-decision-1 的并行 noul 问题，与内置维度同次请求打分、零额外延迟"
+        subtitle="所有自定义自然语言规则都会直接编译为 Gemini Decisions API（gemini-decision-2）的并行 noul 问题，与内置维度同次请求打分、零额外延迟"
         icon={<Sparkles className="h-4 w-4 text-[#1D9BF0]" />}
       >
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">

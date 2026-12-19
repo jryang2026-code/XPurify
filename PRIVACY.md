@@ -1,6 +1,6 @@
 # XPurify 隐私政策 / Privacy Policy
 
-**最后更新 / Last Updated:** 2026-12-14  
+**最后更新 / Last Updated:** 2026-12-19  
 **适用版本 / Applies to:** XPurify Chrome Extension (Manifest V3)
 
 ---
@@ -15,7 +15,7 @@ XPurify 是一款完全在用户本地浏览器运行的开源 Chrome 扩展（B
 
 ### 2. 数据流向（BYOK 直连架构）
 当您启用扩展并在设置页填入您自己的 Google AI Studio API Key 后：
-- **阶段一（实时内容判定）**：扩展仅在浏览器后台 Service Worker 中，将您正在浏览的公开推文正文、精简公开元信息（如账号类型、公开互动数据、回复时间差）及可选的低清配图缩略图（默认 `low` 分辨率，可关闭），直接发送至 Google Gemini API（`https://generativelanguage.googleapis.com/v1beta/decisions`）。
+- **阶段一（实时内容判定）**：扩展仅在浏览器后台 Service Worker 中，将您正在浏览的公开推文正文、精简公开元信息（如账号类型、公开互动数据、回复时间差）及可选的低清配图缩略图（默认 `low` 分辨率，可关闭），直接发送至 Google Gemini Decisions API（`https://generativelanguage.googleapis.com/v1beta/decisions`，默认模型 `gemini-decision-2`，可选回退 `gemini-decision-1`）。
 - **阶段二（手动联网核查）**：仅当您主动点击某条推文的「联网核查」按钮时，后台 Service Worker 才会将该条推文内容与扩展链接发送至 `https://generativelanguage.googleapis.com/v1/interactions`（请求固定携带 `store: false`，禁止服务端 55 天对话留存），并调用 Google Search 联网校验。
 - **推广广告零外发**：默认本地识别的 X 推广广告（Promoted Ads）在浏览器端直接以 `$0` 成本折叠，**绝不发送至任何外部 AI 接口**。
 - **密钥隔离**：您的 Gemini API Key 仅保存在本地 `chrome.storage.local`（不写入 `chrome.storage.sync`，不云端同步），**绝不注入或传递至 `x.com` / `twitter.com` 网页环境或 Content Script**。

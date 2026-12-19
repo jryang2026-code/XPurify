@@ -2,6 +2,8 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SETTINGS,
+  GEMINI_API_CONFIG,
+  SETTINGS_SCHEMA_VERSION,
   XP_STORAGE_KEYS,
   addHandleToList,
   appendAuditEntry,
@@ -49,6 +51,7 @@ import {
   upsertStagingQueueItem,
 } from '@shared/index';
 import type {
+  DecisionModelId,
   EvaluationSource,
   FactCheckResult,
   NormalizedTweet,
@@ -240,7 +243,12 @@ describe('shared/storage', () => {
     const unsub = onSettingsChanged(listener);
 
     const initial = await getSettings();
-    expect(initial.schemaVersion).toBe(2);
+    expect(initial.schemaVersion).toBe(SETTINGS_SCHEMA_VERSION);
+    expect(initial.schemaVersion).toBe(3);
+    expect(initial.api.decisionModel).toBe('gemini-decision-2');
+    expect(GEMINI_API_CONFIG.DECISION_MODEL).toBe('gemini-decision-2');
+    expect(GEMINI_API_CONFIG.DECISION_MODELS['gemini-decision-2'].latencyHint).toBe('120–170ms');
+    expect(GEMINI_API_CONFIG.DECISION_MODELS['gemini-decision-1'].id).toBe('gemini-decision-1');
     expect(initial.filter.scope.scanForYou).toBe(true);
     expect(initial.filter.scope.protectFollowing).toBe(true);
     expect(initial.filter.scope.hidePromotedAds).toBe(true);
@@ -248,7 +256,7 @@ describe('shared/storage', () => {
     expect(initial.safety.maxDelaySec).toBe(20);
 
     const updated = await updateSettings({
-      api: { geminiApiKey: 'secret-key-123' },
+      api: { geminiApiKey: 'secret-key-123', decisionModel: 'gemini-decision-1' },
       filter: {
         scope: { scanSearch: true, hidePromotedAds: false },
         dimensions: {
@@ -258,6 +266,7 @@ describe('shared/storage', () => {
     });
 
     expect(updated.api.geminiApiKey).toBe('secret-key-123');
+    expect(updated.api.decisionModel).toBe('gemini-decision-1');
     expect(updated.api.imageResolution).toBe('low');
     expect(updated.filter.scope.scanSearch).toBe(true);
     expect(updated.filter.scope.scanForYou).toBe(true);
@@ -269,9 +278,79 @@ describe('shared/storage', () => {
 
     const pub = toPublicSettings(updated);
     expect(pub.api.hasApiKey).toBe(true);
+    expect(pub.api.decisionModel).toBe('gemini-decision-1');
     expect('geminiApiKey' in pub.api).toBe(false);
 
     unsub();
+  });
+
+  it('sanitizes decisionModel and migrates v2 storage to v3 preserving all user customizations', async () => {
+    expect(
+      sanitizeSettings({ api: { decisionModel: 'gemini-decision-1' } }).api.decisionModel,
+    ).toBe('gemini-decision-1');
+    expect(
+      sanitizeSettings({ api: { decisionModel: 'invalid-model-xyz' } }).api.decisionModel,
+    ).toBe('gemini-decision-2');
+
+    // Stored v2 settings (missing api.decisionModel) with user-customized thresholds & rules
+    const v2Stored = {
+      schemaVersion: 2,
+      enabled: true,
+      api: {
+        geminiApiKey: 'test-gemini-v2-key',
+        apiTier: 'paid',
+        imageResolution: 'medium',
+      },
+      filter: {
+        dimensions: {
+          clickbait_hype: { id: 'clickbait_hype', enabled: true, threshold: 0.72, action: 'collapse' },
+          ai_reply_bot: { id: 'ai_reply_bot', enabled: true, threshold: 0.90, action: 'stage_block' },
+        },
+        whitelistHandles: ['@Alice_Dev'],
+        customRules: [
+          {
+            id: 'paid_course_shill',
+            name: '付费课推广',
+            instruction: '判断是否在推销 AI 付费课程或提示词资料包',
+            threshold: 0.75,
+            enabled: true,
+            action: 'collapse',
+            createdAt: 1_700_000_000_000,
+          },
+        ],
+      },
+    };
+
+    await chrome.storage.local.set({ [XP_STORAGE_KEYS.SETTINGS]: v2Stored });
+    const setMock = vi.mocked(chrome.storage.local.set);
+    setMock.mockClear();
+
+    const migrated = await getSettings();
+    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.api.decisionModel).toBe('gemini-decision-2');
+    expect(migrated.api.geminiApiKey).toBe('test-gemini-v2-key');
+    expect(migrated.api.imageResolution).toBe('medium');
+    // v2 customized thresholds MUST remain intact (never re-run v1->v2 rewrite!)
+    expect(migrated.filter.dimensions.clickbait_hype.threshold).toBe(0.72);
+    expect(migrated.filter.dimensions.ai_reply_bot.threshold).toBe(0.90);
+    expect(migrated.filter.dimensions.ai_reply_bot.action).toBe('stage_block');
+    expect(migrated.filter.whitelistHandles).toEqual(['alice_dev']);
+    expect(migrated.filter.customRules).toHaveLength(1);
+    expect(setMock).toHaveBeenCalledTimes(1);
+
+    // Subsequent read sees schemaVersion === 3 and does not write again
+    setMock.mockClear();
+    await getSettings();
+    expect(setMock).not.toHaveBeenCalled();
+
+    // Verify TEST_API_KEY message accepts optional decisionModel
+    const chosenModel: DecisionModelId = 'gemini-decision-2';
+    const testKeyMsg: RuntimeMessage = {
+      type: 'TEST_API_KEY',
+      apiKey: 'test-gemini-v2-key',
+      decisionModel: chosenModel,
+    };
+    expect(testKeyMsg.decisionModel).toBe('gemini-decision-2');
   });
 
   it('migrates untouched v1 defaults to v2 calibrated thresholds while preserving user overrides', async () => {
@@ -307,7 +386,8 @@ describe('shared/storage', () => {
     setMock.mockClear();
 
     const migrated = await getSettings();
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.api.decisionModel).toBe('gemini-decision-2');
     expect(migrated.api.geminiApiKey).toBe('test-gemini-v1-key');
     expect(migrated.filter.scope.hidePromotedAds).toBe(true);
     expect(migrated.filter.dimensions.clickbait_hype.threshold).toBe(0.65);

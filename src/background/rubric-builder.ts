@@ -2,6 +2,7 @@ import { GEMINI_API_CONFIG, NEGATIVE_DIMENSION_IDS } from '@shared/constants';
 import type {
   BuiltInDimensionId,
   CustomRule,
+  DecisionModelId,
   ExtensionSettings,
   NegativeDimensionId,
   NormalizedTweet,
@@ -17,7 +18,7 @@ import {
 } from './decision-client';
 
 // ============================================================================
-// Rubric & Prompt Builder for Gemini Decisions API (`gemini-decision-1`)
+// Rubric & Prompt Builder for Gemini Decisions API (`gemini-decision-2` / `gemini-decision-1`)
 //
 // Design invariants from Gemini Decisions API spec:
 // 1. Model NEVER sees question keys -> full target & rubric live in `instructions`.
@@ -26,6 +27,13 @@ import {
 // 4. Always use positive phrasing + explicit `true_description`/`false_description`.
 // 5. Pre-compute numeric/date/ratio buckets in JS; delimit untrusted tweet text.
 // ============================================================================
+
+function resolveDecisionModel(settings: ExtensionSettings): DecisionModelId {
+  const configured = settings.api.decisionModel;
+  return configured && configured in GEMINI_API_CONFIG.DECISION_MODELS
+    ? configured
+    : GEMINI_API_CONFIG.DECISION_MODEL;
+}
 
 export interface QuestionMappingEntry {
   tweetId: string;
@@ -415,7 +423,7 @@ export function buildSingleTweetDecisionRequest(
 
   return {
     request: {
-      model: GEMINI_API_CONFIG.DECISION_MODEL,
+      model: resolveDecisionModel(settings),
       input: inputBlocks,
       questions,
     },
@@ -491,7 +499,7 @@ export function buildMicroBatchDecisionRequest(
 
   return {
     request: {
-      model: GEMINI_API_CONFIG.DECISION_MODEL,
+      model: resolveDecisionModel(settings),
       input: inputBlocks,
       questions,
     },
@@ -634,7 +642,7 @@ export function buildReplyBatchDecisionRequest(
 
   return {
     request: {
-      model: GEMINI_API_CONFIG.DECISION_MODEL,
+      model: resolveDecisionModel(settings),
       input: inputBlocks,
       questions,
     },

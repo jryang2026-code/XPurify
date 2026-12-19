@@ -57,7 +57,7 @@ describe('background/decision-client', () => {
       apiKey: 'test-gemini-auth-key-001',
       fetchImpl: fetchMock,
       request: {
-        model: 'gemini-decision-1',
+        model: 'gemini-decision-2',
         input: 'Sample tweet',
         questions: {
           q_noul: { type: 'noul', instructions: 'Is spam?' },
@@ -83,6 +83,70 @@ describe('background/decision-client', () => {
       textInputTokens: 400,
       imageInputTokens: 280,
       totalOutputTokens: 0,
+    });
+  });
+
+  it('preserves full [0, 1] noul boundary values for gemini-decision-2 without clamping to [0.01, 0.99]', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        answers: {
+          exact_zero_default_conf: { type: 'noul', noul: 0 },
+          exact_one_explicit_conf: { type: 'noul', noul: 1, confidence: 1 },
+          exact_zero_explicit_conf: { type: 'noul', noul: 0, confidence: 0.97 },
+          explicit_zero_conf: { type: 'noul', noul: 0.5, confidence: 0 },
+          clamped_low: { type: 'noul', noul: -0.2 },
+          clamped_high: { type: 'noul', noul: 1.4 },
+        },
+        usage: { total_input_tokens: 120, total_output_tokens: 0 },
+      }),
+    ) as unknown as typeof fetch;
+
+    const result = await callDecisionsApi({
+      apiKey: 'test-gemini-auth-key-002',
+      fetchImpl: fetchMock,
+      request: {
+        model: 'gemini-decision-2',
+        input: 'Boundary calibration check',
+        questions: {
+          exact_zero_default_conf: { type: 'noul', instructions: 'Q1' },
+          exact_one_explicit_conf: { type: 'noul', instructions: 'Q2' },
+          exact_zero_explicit_conf: { type: 'noul', instructions: 'Q3' },
+          explicit_zero_conf: { type: 'noul', instructions: 'Q4' },
+          clamped_low: { type: 'noul', instructions: 'Q5' },
+          clamped_high: { type: 'noul', instructions: 'Q6' },
+        },
+      },
+    });
+
+    expect(result.answers.exact_zero_default_conf).toEqual({
+      type: 'noul',
+      noul: 0,
+      confidence: 1,
+    });
+    expect(result.answers.exact_one_explicit_conf).toEqual({
+      type: 'noul',
+      noul: 1,
+      confidence: 1,
+    });
+    expect(result.answers.exact_zero_explicit_conf).toEqual({
+      type: 'noul',
+      noul: 0,
+      confidence: 0.97,
+    });
+    expect(result.answers.explicit_zero_conf).toEqual({
+      type: 'noul',
+      noul: 0.5,
+      confidence: 0,
+    });
+    expect(result.answers.clamped_low).toEqual({
+      type: 'noul',
+      noul: 0,
+      confidence: 1,
+    });
+    expect(result.answers.clamped_high).toEqual({
+      type: 'noul',
+      noul: 1,
+      confidence: 1,
     });
   });
 
@@ -142,7 +206,7 @@ describe('background/decision-client', () => {
       fetchImpl: fetchMock,
       sleepImpl: async () => undefined,
       request: {
-        model: 'gemini-decision-1',
+        model: 'gemini-decision-2',
         input: [
           { type: 'text', text: 'Tweet text\n' },
           {
@@ -190,7 +254,7 @@ describe('background/decision-client', () => {
         fetchImpl: fetch400,
         sleepImpl: async () => undefined,
         request: {
-          model: 'gemini-decision-1',
+          model: 'gemini-decision-2',
           input: 'nsfw content',
           questions: { q1: { type: 'noul', instructions: 'Check?' } },
         },
@@ -217,7 +281,7 @@ describe('background/decision-client', () => {
         fetchImpl: fetch200Blocked,
         sleepImpl: async () => undefined,
         request: {
-          model: 'gemini-decision-1',
+          model: 'gemini-decision-2',
           input: 'blocked',
           questions: { q1: { type: 'noul', instructions: 'Check?' } },
         },
@@ -255,7 +319,7 @@ describe('background/decision-client', () => {
         slept.push(ms);
       },
       request: {
-        model: 'gemini-decision-1',
+        model: 'gemini-decision-2',
         input: 'hello',
         questions: { q1: { type: 'noul', instructions: 'Check?' } },
       },
@@ -275,7 +339,7 @@ describe('background/decision-client', () => {
           fetchImpl: noRetryFetch,
           sleepImpl: async () => undefined,
           request: {
-            model: 'gemini-decision-1',
+            model: 'gemini-decision-2',
             input: 'hello',
             questions: { q1: { type: 'noul', instructions: 'Check?' } },
           },
@@ -285,21 +349,33 @@ describe('background/decision-client', () => {
     }
   });
 
-  it('testApiKey returns latency on success and 2026 Authorization Key diagnostic on 401', async () => {
+  it('testApiKey defaults to gemini-decision-2, supports custom model override, and returns 2026 Authorization Key diagnostic on 401', async () => {
     const emptyRes = await testApiKey('   ');
     expect(emptyRes.valid).toBe(false);
 
-    const okFetch = vi.fn(async () =>
-      jsonResponse({
-        answers: { health_check: { type: 'noul', noul: 0.98, confidence: 0.98 } },
+    const seenModels: string[] = [];
+    const okFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { model?: string };
+      seenModels.push(String(body.model ?? ''));
+      return jsonResponse({
+        answers: { health_check: { type: 'noul', noul: 1, confidence: 1 } },
         usage: { total_input_tokens: 42, total_output_tokens: 0 },
-      }),
-    ) as unknown as typeof fetch;
+      });
+    }) as unknown as typeof fetch;
 
-    const okRes = await testApiKey('test-gemini-valid-key', { fetchImpl: okFetch });
-    expect(okRes.valid).toBe(true);
-    expect(okRes.latencyMs).toBeGreaterThanOrEqual(1);
-    expect(okRes.message).toContain('42 输入 tokens');
+    const defaultRes = await testApiKey('test-gemini-valid-key', { fetchImpl: okFetch });
+    expect(defaultRes.valid).toBe(true);
+    expect(defaultRes.latencyMs).toBeGreaterThanOrEqual(1);
+    expect(defaultRes.message).toContain('gemini-decision-2');
+    expect(defaultRes.message).toContain('42 输入 tokens');
+
+    const v1Res = await testApiKey('test-gemini-valid-key', {
+      model: 'gemini-decision-1',
+      fetchImpl: okFetch,
+    });
+    expect(v1Res.valid).toBe(true);
+    expect(v1Res.message).toContain('gemini-decision-1');
+    expect(seenModels).toEqual(['gemini-decision-2', 'gemini-decision-1']);
 
     const fail401Fetch = vi.fn(async () =>
       jsonResponse({ error: { code: 'authentication', message: 'API key not valid' } }, 401),
@@ -356,7 +432,7 @@ describe('background/decision-client', () => {
       const decisionRes = await callDecisionsApi({
         apiKey: 'test-gemini-brand-check-key',
         request: {
-          model: 'gemini-decision-1',
+          model: 'gemini-decision-2',
           input: 'Normal builder post',
           questions: { q1: { type: 'noul', instructions: 'Clickbait?' } },
         },
@@ -368,7 +444,7 @@ describe('background/decision-client', () => {
         apiKey: 'test-gemini-brand-check-key',
         fetchImpl: globalThis.fetch,
         request: {
-          model: 'gemini-decision-1',
+          model: 'gemini-decision-2',
           input: 'Explicit fetch ref',
           questions: { q1: { type: 'noul', instructions: 'Clickbait?' } },
         },

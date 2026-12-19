@@ -177,6 +177,8 @@ export type ApiTierMode = 'paid' | 'free';
 
 export type ImageResolutionMode = 'off' | 'low' | 'medium';
 
+export type DecisionModelId = 'gemini-decision-2' | 'gemini-decision-1';
+
 export type FactCheckModelId = 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite';
 
 export type NativeActionPreference = 'block' | 'mute' | 'local_mute';
@@ -237,6 +239,7 @@ export interface ApiSettings {
   /** BYOK AI Studio Authorization Key; stored ONLY in chrome.storage.local, NEVER sent to content scripts */
   geminiApiKey: string;
   apiTier: ApiTierMode;
+  decisionModel: DecisionModelId;
   imageResolution: ImageResolutionMode;
   maxImagesPerTweet: number;
   factCheckModel: FactCheckModelId;
@@ -266,12 +269,12 @@ export interface PublicExtensionSettings {
 }
 
 // ----------------------------------------------------------------------------
-// 3. Gemini Decisions API (`gemini-decision-1`) & Evaluation Result Types
+// 3. Gemini Decisions API (`gemini-decision-2` / `gemini-decision-1`) & Evaluation Result Types
 // ----------------------------------------------------------------------------
 
 export interface DecisionAnswerNoul {
   type: 'noul';
-  /** Calibrated P(true) clamped to [0.01, 0.99] */
+  /** Calibrated P(true) in [0, 1] (gemini-decision-2 full range; gemini-decision-1 uses [0.01, 0.99]) */
   noul: number;
   confidence: number;
 }
@@ -667,6 +670,7 @@ export type RuntimeMessage =
   | {
       type: 'TEST_API_KEY';
       apiKey?: string;
+      decisionModel?: DecisionModelId;
     }
   | {
       type: 'CLEAR_CACHE';

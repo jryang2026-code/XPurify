@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "XPurify — X 信息流智能净化器",
   "short_name": "XPurify",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "基于 Gemini Decisions API 过滤 X 平台博眼球标题党、反智吹牛、旧闻翻炒与 AI 自动回复 Bot，保护真工程师高信号内容，提供侧边栏待拉黑审核队列与联网核查。",
   "icons": {
     "16": "icons/icon16.png",

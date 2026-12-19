@@ -4,6 +4,7 @@ import type {
   DecisionAnswerChoice,
   DecisionAnswerNoul,
   DecisionAnswerScore,
+  DecisionModelId,
   DecisionsUsage,
 } from '@shared/types';
 
@@ -342,17 +343,18 @@ function normalizeAnswers(
   for (const [key, raw] of Object.entries(rawAnswers)) {
     if (!raw || typeof raw !== 'object') continue;
     const type = raw.type;
-    const confidence =
-      typeof raw.confidence === 'number' && Number.isFinite(raw.confidence)
-        ? Math.max(0, Math.min(1, raw.confidence))
-        : 0;
+    const hasConfidence =
+      typeof raw.confidence === 'number' && Number.isFinite(raw.confidence);
+    const confidence = hasConfidence
+      ? Math.max(0, Math.min(1, raw.confidence as number))
+      : 0;
 
     if (type === 'noul' && typeof raw.noul === 'number' && Number.isFinite(raw.noul)) {
-      const noul = Math.max(0.01, Math.min(0.99, raw.noul));
+      const noul = Math.max(0, Math.min(1, raw.noul));
       const answer: DecisionAnswerNoul = {
         type: 'noul',
         noul,
-        confidence: confidence || Math.max(noul, 1 - noul),
+        confidence: hasConfidence ? confidence : Math.max(noul, 1 - noul),
       };
       out[key] = answer;
     } else if (type === 'choice' && typeof raw.choice === 'string') {
@@ -640,6 +642,7 @@ export async function testApiKey(
   apiKey: string,
   options?: {
     endpoint?: string;
+    model?: DecisionModelId;
     timeoutMs?: number;
     fetchImpl?: typeof fetch;
   },
@@ -653,6 +656,10 @@ export async function testApiKey(
     };
   }
 
+  const model: DecisionModelId =
+    options?.model && options.model in GEMINI_API_CONFIG.DECISION_MODELS
+      ? options.model
+      : GEMINI_API_CONFIG.DECISION_MODEL;
   const startedAt = Date.now();
   try {
     const res = await callDecisionsApi({
@@ -662,7 +669,7 @@ export async function testApiKey(
       maxRetries: 0,
       fetchImpl: options?.fetchImpl,
       request: {
-        model: GEMINI_API_CONFIG.DECISION_MODEL,
+        model,
         input: 'XPurify connectivity check: This is a normal developer status update.',
         questions: {
           health_check: {
@@ -678,7 +685,7 @@ export async function testApiKey(
     return {
       valid: true,
       latencyMs,
-      message: `连接成功！gemini-decision-1 正常响应（耗时 ${latencyMs} ms，本次探测消耗 ${tokens} 输入 tokens，0 输出 tokens）。`,
+      message: `连接成功！${model} 正常响应（耗时 ${latencyMs} ms，本次探测消耗 ${tokens} 输入 tokens，0 输出 tokens）。`,
       tierHint: '若需启用“联网核查”（Google Search Grounding），请确认该 Key 所属项目已开启付费层（Paid Tier）。',
     };
   } catch (err: unknown) {

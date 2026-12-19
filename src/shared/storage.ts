@@ -15,6 +15,7 @@ import type {
   BuiltInDimensionId,
   CircuitBreakerState,
   CustomRule,
+  DecisionModelId,
   DeepPartial,
   DimensionAction,
   DimensionConfig,
@@ -90,6 +91,10 @@ function asEnum<T extends string>(value: unknown, allowed: readonly T[], fallbac
 
 const VALID_DISPLAY_MODES: readonly HiddenDisplayMode[] = ['slim_pill', 'blur_tag', 'full_hide'];
 const VALID_API_TIERS: readonly ApiTierMode[] = ['paid', 'free'];
+const VALID_DECISION_MODELS: readonly DecisionModelId[] = [
+  'gemini-decision-2',
+  'gemini-decision-1',
+];
 const VALID_IMAGE_RES: readonly ImageResolutionMode[] = ['off', 'low', 'medium'];
 const VALID_FACT_CHECK_MODELS: readonly FactCheckModelId[] = [
   'gemini-4-hydrogen',
@@ -260,6 +265,11 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
           ? rawApi.geminiApiKey.trim()
           : DEFAULT_SETTINGS.api.geminiApiKey,
       apiTier: asEnum(rawApi.apiTier, VALID_API_TIERS, DEFAULT_SETTINGS.api.apiTier),
+      decisionModel: asEnum(
+        rawApi.decisionModel,
+        VALID_DECISION_MODELS,
+        DEFAULT_SETTINGS.api.decisionModel,
+      ),
       imageResolution: asEnum(
         rawApi.imageResolution,
         VALID_IMAGE_RES,

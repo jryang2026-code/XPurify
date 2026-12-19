@@ -36,11 +36,12 @@ describe('OptionsApp', () => {
         return { ok: true, settings };
       }
       if (msg.type === 'TEST_API_KEY') {
+        const model = msg.decisionModel ?? settings.api.decisionModel;
         return {
           ok: true,
           valid: true,
-          latencyMs: 182,
-          message: 'gemini-decision-1 连通性验证通过',
+          latencyMs: 142,
+          message: `${model} 连通性验证通过`,
           tierHint: 'Paid Tier',
         };
       }
@@ -50,7 +51,17 @@ describe('OptionsApp', () => {
     harness = await renderUi(<OptionsApp />);
     const { container } = harness;
 
-    // Section 1: API & Model -> enter API key and test connectivity
+    // Section 1: API & Model -> enter API key, verify Decision 2 default & model switch + test connectivity
+    const dec2Btn = container.querySelector(
+      '[data-testid="btn-decision-model-gemini-decision-2"]',
+    ) as HTMLButtonElement;
+    const dec1Btn = container.querySelector(
+      '[data-testid="btn-decision-model-gemini-decision-1"]',
+    ) as HTMLButtonElement;
+    expect(dec2Btn).not.toBeNull();
+    expect(dec1Btn).not.toBeNull();
+    expect(dec2Btn.getAttribute('aria-pressed')).toBe('true');
+
     const keyInput = container.querySelector(
       '[data-testid="input-gemini-api-key"]',
     ) as HTMLInputElement;
@@ -59,12 +70,35 @@ describe('OptionsApp', () => {
 
     expect(
       ctrl.sentMessages.some(
-        (m) => m.type === 'TEST_API_KEY' && m.apiKey === 'test-gemini-auth-key-999',
+        (m) =>
+          m.type === 'TEST_API_KEY' &&
+          m.apiKey === 'test-gemini-auth-key-999' &&
+          m.decisionModel === 'gemini-decision-2',
       ),
     ).toBe(true);
     const testResult = container.querySelector('[data-testid="api-key-test-result"]');
     expect(testResult?.textContent).toContain('连接正常');
-    expect(testResult?.textContent).toContain('182 ms');
+    expect(testResult?.textContent).toContain('142 ms');
+    expect(testResult?.textContent).toContain('gemini-decision-2');
+
+    // Switch Stage-1 model to gemini-decision-1 and re-test
+    await clickEl(dec1Btn);
+    expect(
+      ctrl.sentMessages.some(
+        (m) => m.type === 'UPDATE_SETTINGS' && m.patch.api?.decisionModel === 'gemini-decision-1',
+      ),
+    ).toBe(true);
+    expect(dec1Btn.getAttribute('aria-pressed')).toBe('true');
+
+    await clickEl(container.querySelector('[data-testid="btn-test-api-key"]'));
+    expect(
+      ctrl.sentMessages.some(
+        (m) =>
+          m.type === 'TEST_API_KEY' &&
+          m.apiKey === 'test-gemini-auth-key-999' &&
+          m.decisionModel === 'gemini-decision-1',
+      ),
+    ).toBe(true);
 
     // Section 2: Dimensions & Builder Protection
     await clickEl(container.querySelector('[data-testid="options-nav-dimensions"]'));

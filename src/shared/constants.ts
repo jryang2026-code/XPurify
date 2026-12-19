@@ -3,6 +3,7 @@ import type {
   BuiltInDimensionId,
   CircuitBreakerState,
   DailyUsageStats,
+  DecisionModelId,
   DimensionConfig,
   DimensionMetadata,
   ExtensionSettings,
@@ -13,7 +14,7 @@ import type {
   NegativeDimensionId,
 } from './types';
 
-export const SETTINGS_SCHEMA_VERSION = 2;
+export const SETTINGS_SCHEMA_VERSION = 3;
 
 export const XP_STORAGE_KEYS = {
   SETTINGS: 'xpurify_settings',
@@ -165,7 +166,32 @@ export const FACT_CHECK_VERDICT_LABELS_ZH: Record<FactCheckVerdict, string> = {
 export const GEMINI_API_CONFIG = {
   DECISIONS_ENDPOINT: 'https://generativelanguage.googleapis.com/v1beta/decisions',
   INTERACTIONS_ENDPOINT: 'https://generativelanguage.googleapis.com/v1/interactions',
-  DECISION_MODEL: 'gemini-decision-1',
+  DECISION_MODEL: 'gemini-decision-2' as DecisionModelId,
+  DECISION_MODELS: {
+    'gemini-decision-2': {
+      id: 'gemini-decision-2',
+      labelZh: 'Gemini Decision 2（推荐・更快更准）',
+      inputUsdPer1M: 0.1,
+      latencyHint: '120–170ms',
+      probabilityRange: '[0, 1] 全区间校准概率',
+    },
+    'gemini-decision-1': {
+      id: 'gemini-decision-1',
+      labelZh: 'Gemini Decision 1（经典兼容）',
+      inputUsdPer1M: 0.1,
+      latencyHint: '150–250ms',
+      probabilityRange: '[0.01, 0.99] 校准概率',
+    },
+  } satisfies Record<
+    DecisionModelId,
+    {
+      id: DecisionModelId;
+      labelZh: string;
+      inputUsdPer1M: number;
+      latencyHint: string;
+      probabilityRange: string;
+    }
+  >,
   /** Paid Tier pricing: $0.10 per 1M input tokens, $0 output */
   DECISION_PAID_INPUT_USD_PER_1M: 0.10,
   /** Search Grounding pricing after 5k free/month: $14 per 1,000 executed search queries */
@@ -273,6 +299,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   api: {
     geminiApiKey: '',
     apiTier: 'paid',
+    decisionModel: 'gemini-decision-2',
     imageResolution: 'low',
     maxImagesPerTweet: 2,
     factCheckModel: 'gemini-4-hydrogen',

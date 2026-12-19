@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Cpu,
   Eye,
   EyeOff,
   Globe,
@@ -15,6 +16,7 @@ import {
 import { GEMINI_API_CONFIG } from '@shared/constants';
 import type {
   ApiTierMode,
+  DecisionModelId,
   DeepPartial,
   ExtensionSettings,
   FactCheckModelId,
@@ -78,6 +80,7 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
     const res = await sendRuntimeMessage({
       type: 'TEST_API_KEY',
       apiKey: keyToTest,
+      decisionModel: settings.api.decisionModel,
     });
     setTestingKey(false);
 
@@ -132,6 +135,7 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
     },
   ];
 
+  const decisionModels = Object.values(GEMINI_API_CONFIG.DECISION_MODELS);
   const factCheckModels = Object.values(GEMINI_API_CONFIG.FACT_CHECK_MODELS);
 
   return (
@@ -139,7 +143,7 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
       {/* Gemini API Key Card */}
       <SectionCard
         title="Gemini API Key（BYOK 本地直连）"
-        subtitle="用于调用 gemini-decision-1 毫秒级多维判定与按需联网核查"
+        subtitle="用于调用 Gemini Decision 2（gemini-decision-2）毫秒级多维判定与按需联网核查"
         icon={<KeyRound className="h-4 w-4 text-[#1D9BF0]" />}
       >
         <div className="space-y-3">
@@ -236,6 +240,52 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
         </div>
       </SectionCard>
 
+      {/* Stage-1 Decision Model Selector */}
+      <SectionCard
+        title="一阶段判定模型（Decisions API）"
+        subtitle="用于实时信息流与回复区多维度并行打分，零输出 Token 消耗"
+        icon={<Cpu className="h-4 w-4 text-[#1D9BF0]" />}
+      >
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {decisionModels.map((model) => {
+            const selected = settings.api.decisionModel === model.id;
+            return (
+              <button
+                key={model.id}
+                type="button"
+                data-testid={`btn-decision-model-${model.id}`}
+                aria-pressed={selected}
+                onClick={() =>
+                  void onPatch(
+                    { api: { decisionModel: model.id as DecisionModelId } },
+                    `一阶段判定模型已切换为 ${model.id}`,
+                  )
+                }
+                className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                  selected
+                    ? 'border-[#1D9BF0]/60 bg-[#1D9BF0]/10 ring-1 ring-[#1D9BF0]/30'
+                    : 'border-slate-800 bg-[#0B0F14]/70 hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-100">{model.labelZh}</span>
+                  <span className="xp-tabular shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                    {model.latencyHint}
+                  </span>
+                </div>
+                <div className="xp-tabular mt-1.5 text-[11px] text-emerald-300/90">
+                  ${model.inputUsdPer1M.toFixed(2)} / 1M 输入 tok · 0 输出
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] text-slate-400">
+                  <span>{model.probabilityRange}</span>
+                  <code className="text-[10px] text-slate-500">{model.id}</code>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </SectionCard>
+
       {/* Paid vs Free Tier */}
       <SectionCard
         title="API 配额层级"
@@ -272,7 +322,7 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
       {/* Multimodal Image Vision Settings */}
       <SectionCard
         title="多模态审图配置"
-        subtitle="将推文配图与视频封面以低成本分辨率送入 gemini-decision-1 联合判断"
+        subtitle="将推文配图与视频封面以低成本分辨率送入 Gemini Decisions API 联合判断"
         icon={<ImageIcon className="h-4 w-4 text-emerald-400" />}
       >
         <div className="space-y-3.5">

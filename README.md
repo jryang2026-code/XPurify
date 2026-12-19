@@ -10,9 +10,9 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/jryang2026-code/XPurify/ci.yml?style=flat-square&label=CI)](https://github.com/jryang2026-code/XPurify/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285f4?style=flat-square)](public/manifest.json)
-[![Gemini Decision 1](https://img.shields.io/badge/Engine-gemini--decision--1-8b5cf6?style=flat-square)](https://ai.google.dev/)
+[![Gemini Decision 2](https://img.shields.io/badge/Engine-gemini--decision--2-8b5cf6?style=flat-square)](https://ai.google.dev/)
 
-<sub>Local-first, BYOK Chrome extension powered by <b>Gemini Decision 1</b> — collapses clickbait, implausible AI hype, recycled posts, promoted ads ($0), and reply bots on X while protecting genuine builders.</sub>
+<sub>Local-first, BYOK Chrome extension powered by <b>Gemini Decision 2</b> — collapses clickbait, implausible AI hype, recycled posts, promoted ads ($0), and reply bots on X while protecting genuine builders.</sub>
 
 <br />
 
@@ -24,11 +24,11 @@
 
 刷 X 首页越来越累了：满屏都是震惊体标题党、违背常识的 AI 吹牛、把几个月前的开源项目包装成“刚刚发现”，点进评论区还有一堆秒回的 AI 复读机。但时间线上依然有很多认真写代码、做产品、发一手调试复盘的实干派。
 
-不想靠死板的关键词正则一刀切，于是借着零输出 token 的 `gemini-decision-1` 做了这个纯本地运行的 Chrome 插件——帮我把噪音安静折成一行，把真正的干货留下来。
+不想靠死板的关键词正则一刀切，于是借着零输出 token 的 `gemini-decision-2` 做了这个纯本地运行的 Chrome 插件——帮我把噪音安静折成一行，把真正的干货留下来。
 
 ## 它到底能帮你干嘛？
 
-- **折掉噪音，不伤干货**：单次 `gemini-decision-1` 推理（0 output token，约 200ms）并行判别 6 类噪音——**反智吹牛、夸张标题党、旧闻新炒/二手搬运、引流诱饵、AI 回复机、情绪引战/喊单**；同时靠 **`✦ Builder`** 正向保护护住真实开源、调试复盘与基准评测，也专门豁免评论区正常玩梗、表情图和楼主直接回复的对话。
+- **折掉噪音，不伤干货**：单次 `gemini-decision-2` 推理（0 output token，约 120–170ms，设置页也保留 `gemini-decision-1` 兼容回退）并行判别 6 类噪音——**反智吹牛、夸张标题党、旧闻新炒/二手搬运、引流诱饵、AI 回复机、情绪引战/喊单**；同时靠 **`✦ Builder`** 正向保护护住真实开源、调试复盘与基准评测，也专门豁免评论区正常玩梗、表情图和楼主直接回复的对话。
 - **34px 极简折叠条，绝不跳屏**：不破坏 X 的虚拟滚动列表，命中后只收起成一条带原因和概率的单行条，随时点 **展开 / 信任 / 拉黑 / 核查**；已关注的人默认自动保护，遇到画风变味的大 V 也能在悬停栏一键 **开启净化**。
 - **遇事不决，一键 `🔍 联网核查`**：怀疑某条“史诗级新突破”其实是半年前的旧项目翻炒？随手点一下，按需调用 Gemini + Google Search 查出原始发布时间、一手仓库与可点击引用链接。
 - **用大白话写自己的规则 + `$0` 折广告**：不想看“卖提示词付费课”或“独立开发焦虑贴”？在设置页直接写一句中文，零额外延迟编译进同一次判定；顺手在本地以 **`$0` API 成本**折掉 X 官方推广广告，不花一分钱。
@@ -50,7 +50,7 @@
 
 ## 3 步上手
 
-1. 前往 [**Releases**](https://github.com/jryang2026-code/XPurify/releases/latest) 下载 `XPurify-v0.2.0-chrome.zip` 并解压。
+1. 前往 [**Releases**](https://github.com/jryang2026-code/XPurify/releases/latest) 下载 `XPurify-v0.3.0-chrome.zip` 并解压。
 2. Chrome 打开 `chrome://extensions/` → 打开右上角 **开发者模式** → 点 **加载已解压的扩展程序**，选中刚解压出来的文件夹。
 3. 点扩展图标 → **打开完整设置** → 填入你的 [Google AI Studio](https://aistudio.google.com/api-keys) API Key 点「测试连接」，刷新 `x.com` 即可生效。
 

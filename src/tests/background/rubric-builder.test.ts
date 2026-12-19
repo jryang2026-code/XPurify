@@ -93,7 +93,7 @@ describe('background/rubric-builder', () => {
       new Date('2026-12-14T10:00:00Z').getTime(),
     );
 
-    expect(built.request.model).toBe('gemini-decision-1');
+    expect(built.request.model).toBe('gemini-decision-2');
     expect(Array.isArray(built.request.input)).toBe(true);
     const blocks = built.request.input as Array<{ type: string; text?: string; resolution?: string }>;
     const firstText = blocks[0]?.text ?? '';
@@ -149,6 +149,7 @@ describe('background/rubric-builder', () => {
     ];
 
     const built = buildMicroBatchDecisionRequest(tweets, settings);
+    expect(built.request.model).toBe('gemini-decision-2');
     expect(built.attachedImageCount).toBe(0);
     expect(built.tweetIds).toEqual(['t1', 't2', 't3']);
 
@@ -206,6 +207,7 @@ describe('background/rubric-builder', () => {
     ];
 
     const built = buildReplyBatchDecisionRequest(parent, replies, DEFAULT_SETTINGS);
+    expect(built.request.model).toBe('gemini-decision-2');
     // 1 shared parent image + 4 capped short visual reply images = 5 total
     expect(built.attachedImageCount).toBe(5);
     const blocks = built.request.input as Array<{
@@ -241,5 +243,33 @@ describe('background/rubric-builder', () => {
     expect(k1).not.toBe(k2);
     expect(k1).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
     expect(k2).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+  });
+
+  it('propagates settings.api.decisionModel (gemini-decision-1) across single, micro-batch, and reply-batch builders', () => {
+    const v1Settings = mergeSettingsPatch(DEFAULT_SETTINGS, {
+      api: { decisionModel: 'gemini-decision-1', apiTier: 'free' },
+    });
+
+    const single = buildSingleTweetDecisionRequest(makeTweet({ tweetId: 's1' }), v1Settings);
+    expect(single.request.model).toBe('gemini-decision-1');
+
+    const micro = buildMicroBatchDecisionRequest(
+      [makeTweet({ tweetId: 'm1' }), makeTweet({ tweetId: 'm2' })],
+      v1Settings,
+    );
+    expect(micro.request.model).toBe('gemini-decision-1');
+
+    const parent: ParentTweetContext = {
+      tweetId: 'p1',
+      authorHandle: 'builder_op',
+      authorDisplayName: 'Builder OP',
+      text: 'Released v0.3.0 with latency benchmarks.',
+    };
+    const replyBatch = buildReplyBatchDecisionRequest(
+      parent,
+      [makeTweet({ tweetId: 'r1', context: 'replies', isReply: true, parentTweet: parent })],
+      v1Settings,
+    );
+    expect(replyBatch.request.model).toBe('gemini-decision-1');
   });
 });

@@ -1,4 +1,4 @@
-import { XP_ALARMS } from '@shared/constants';
+import { GEMINI_API_CONFIG, XP_ALARMS } from '@shared/constants';
 import {
   appendAuditEntry,
   clearAllData,
@@ -567,7 +567,12 @@ export async function handleRuntimeMessage(
         const settings = await getSettings();
         const keyToTest =
           typeof message.apiKey === 'string' ? message.apiKey : settings.api.geminiApiKey;
+        const modelToTest =
+          message.decisionModel && message.decisionModel in GEMINI_API_CONFIG.DECISION_MODELS
+            ? message.decisionModel
+            : settings.api.decisionModel;
         const result = await testApiKey(keyToTest, {
+          model: modelToTest,
           timeoutMs: Math.min(12000, settings.api.requestTimeoutMs),
         });
         return ok<'TEST_API_KEY'>(result);
