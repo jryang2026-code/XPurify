@@ -168,7 +168,7 @@ describe('ui-renderer & virtualizer safety', () => {
             summaryZh: '缺乏基准数据佐证。',
             citations: [{ title: 'Benchmark', url: 'https://example.com/bench' }],
             searchEntryPointHtml: '<a href="https://www.google.com/search?q=bench">bench</a>',
-            modelUsed: 'gemini-4-hydrogen',
+            modelUsed: 'gemini-helium',
             checkedAt: Date.now(),
           },
         },
@@ -321,7 +321,7 @@ describe('ui-renderer & virtualizer safety', () => {
         { title: 'XSS Payload', url: 'javascript:alert(1)' },
       ],
       searchQueries: ['example repo release date'],
-      modelUsed: 'gemini-4-hydrogen',
+      modelUsed: 'gemini-helium',
       checkedAt: Date.now(),
     };
     const fcState: FactCheckCardState = { status: 'loaded', result: fcResult };

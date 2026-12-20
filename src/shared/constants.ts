@@ -14,7 +14,7 @@ import type {
   NegativeDimensionId,
 } from './types';
 
-export const SETTINGS_SCHEMA_VERSION = 3;
+export const SETTINGS_SCHEMA_VERSION = 4;
 
 export const XP_STORAGE_KEYS = {
   SETTINGS: 'xpurify_settings',
@@ -202,9 +202,9 @@ export const GEMINI_API_CONFIG = {
     medium: 560,
   } satisfies Record<ImageResolutionMode, number>,
   FACT_CHECK_MODELS: {
-    'gemini-4-hydrogen': {
-      id: 'gemini-4-hydrogen',
-      labelZh: 'Gemini 4 Hydrogen（默认・高精度）',
+    'gemini-helium': {
+      id: 'gemini-helium',
+      labelZh: 'Gemini Helium（默认・高精度省流）',
       inputUsdPer1M: 1.5,
       outputUsdPer1M: 7.5,
       thinkingLevel: 'low',
@@ -302,7 +302,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
     decisionModel: 'gemini-decision-2',
     imageResolution: 'low',
     maxImagesPerTweet: 2,
-    factCheckModel: 'gemini-4-hydrogen',
+    factCheckModel: 'gemini-helium',
     factCheckUseUrlContext: true,
     requestTimeoutMs: 15000,
     cacheTtlHours: 72,

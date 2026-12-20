@@ -14,7 +14,7 @@ import { formatCurrentDateIso } from './rubric-builder';
 // ============================================================================
 // Stage-2 On-Demand Fact-Check Client (`POST /v1/interactions`)
 // Uses Google Search Grounding (+ optional URL Context) with `store: false`
-// Supports `gemini-4-hydrogen` (default) and `gemini-3.5-flash-lite`
+// Supports `gemini-helium` (default) and `gemini-3.5-flash-lite`
 // ============================================================================
 
 interface InteractionTextAnnotation {
@@ -309,7 +309,9 @@ export function parseInteractionsFactCheckResponse(params: {
     (typeof raw.usage?.total_output_tokens === 'number' ? raw.usage.total_output_tokens : 0) +
     (typeof raw.usage?.total_thought_tokens === 'number' ? raw.usage.total_thought_tokens : 0);
 
-  const pricing = GEMINI_API_CONFIG.FACT_CHECK_MODELS[modelUsed];
+  const pricing =
+    GEMINI_API_CONFIG.FACT_CHECK_MODELS[modelUsed] ??
+    GEMINI_API_CONFIG.FACT_CHECK_MODELS['gemini-helium'];
   const tokenCostUsd =
     (inputTokens / 1_000_000) * pricing.inputUsdPer1M +
     (outputTokens / 1_000_000) * pricing.outputUsdPer1M;
@@ -351,7 +353,10 @@ export async function runFactCheck(
   }
 
   const apiKey = settings.api.geminiApiKey.trim();
-  const modelUsed = settings.api.factCheckModel;
+  const modelMeta =
+    GEMINI_API_CONFIG.FACT_CHECK_MODELS[settings.api.factCheckModel] ??
+    GEMINI_API_CONFIG.FACT_CHECK_MODELS['gemini-helium'];
+  const modelUsed: FactCheckModelId = modelMeta.id;
 
   if (!apiKey) {
     return {
@@ -366,7 +371,6 @@ export async function runFactCheck(
     };
   }
 
-  const modelMeta = GEMINI_API_CONFIG.FACT_CHECK_MODELS[modelUsed];
   const tools: Array<{ type: string }> = [{ type: 'google_search' }];
   if (settings.api.factCheckUseUrlContext && tweet.expandedUrls.length > 0) {
     tools.push({ type: 'url_context' });
@@ -374,7 +378,7 @@ export async function runFactCheck(
 
   const endpoint = options?.endpoint ?? GEMINI_API_CONFIG.INTERACTIONS_ENDPOINT;
   const doFetch = resolveFetch(options?.fetchImpl);
-  // Grounded searches take longer than Decision 1; ensure at least 30s timeout
+  // Grounded searches take longer than Decisions API; ensure at least 30s timeout
   const timeoutMs = Math.max(30000, settings.api.requestTimeoutMs);
 
   const controller = new AbortController();

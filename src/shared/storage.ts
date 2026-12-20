@@ -97,7 +97,7 @@ const VALID_DECISION_MODELS: readonly DecisionModelId[] = [
 ];
 const VALID_IMAGE_RES: readonly ImageResolutionMode[] = ['off', 'low', 'medium'];
 const VALID_FACT_CHECK_MODELS: readonly FactCheckModelId[] = [
-  'gemini-4-hydrogen',
+  'gemini-helium',
   'gemini-3.5-flash-lite',
 ];
 const VALID_DIMENSION_ACTIONS: readonly DimensionAction[] = ['collapse', 'stage_block'];
@@ -282,7 +282,9 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
         DEFAULT_SETTINGS.api.maxImagesPerTweet,
       ),
       factCheckModel: asEnum(
-        rawApi.factCheckModel,
+        rawApi.factCheckModel === 'gemini-4-hydrogen'
+          ? 'gemini-helium'
+          : rawApi.factCheckModel,
         VALID_FACT_CHECK_MODELS,
         DEFAULT_SETTINGS.api.factCheckModel,
       ),

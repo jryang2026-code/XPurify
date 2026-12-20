@@ -294,7 +294,7 @@ describe('XPurifyContentController (ISOLATED world)', () => {
             verdictLabelZh: '暂无法证实',
             summaryZh: '当前为免费层 API Key，联网核查需使用付费层 Key。',
             citations: [],
-            modelUsed: 'gemini-4-hydrogen',
+            modelUsed: 'gemini-helium',
             checkedAt: Date.now(),
             errorMessage: 'Free tier does not support Google Search grounding',
           },

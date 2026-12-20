@@ -179,7 +179,7 @@ export type ImageResolutionMode = 'off' | 'low' | 'medium';
 
 export type DecisionModelId = 'gemini-decision-2' | 'gemini-decision-1';
 
-export type FactCheckModelId = 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite';
+export type FactCheckModelId = 'gemini-helium' | 'gemini-3.5-flash-lite';
 
 export type NativeActionPreference = 'block' | 'mute' | 'local_mute';
 

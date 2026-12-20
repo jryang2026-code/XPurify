@@ -60,7 +60,7 @@ describe('background/fact-check-client', () => {
       api: {
         geminiApiKey: 'test-gemini-paid-key-001',
         apiTier: 'paid',
-        factCheckModel: 'gemini-4-hydrogen',
+        factCheckModel: 'gemini-helium',
         factCheckUseUrlContext: true,
       },
     });
@@ -68,7 +68,7 @@ describe('background/fact-check-client', () => {
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       expect(String(url)).toBe(GEMINI_API_CONFIG.INTERACTIONS_ENDPOINT);
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      expect(body.model).toBe('gemini-4-hydrogen');
+      expect(body.model).toBe('gemini-helium');
       expect(body.store).toBe(false);
       expect(body.generation_config).toEqual({ thinking_level: 'low' });
       expect(body.tools).toEqual([{ type: 'google_search' }, { type: 'url_context' }]);
@@ -194,7 +194,7 @@ describe('background/fact-check-client', () => {
   it('gracefully falls back when model returns non-JSON prose and defensively parses raw.outputs', () => {
     const parsed = parseInteractionsFactCheckResponse({
       tweetId: 'fc_prose',
-      modelUsed: 'gemini-4-hydrogen',
+      modelUsed: 'gemini-helium',
       checkedAt: 1000,
       raw: {
         output_text: '经核查该基准数据暂无公开论文支持。',
@@ -205,7 +205,7 @@ describe('background/fact-check-client', () => {
 
     const fromOutputs = parseInteractionsFactCheckResponse({
       tweetId: 'fc_outputs',
-      modelUsed: 'gemini-4-hydrogen',
+      modelUsed: 'gemini-helium',
       checkedAt: 2000,
       raw: {
         outputs: [
@@ -251,7 +251,7 @@ describe('background/fact-check-client', () => {
       api: {
         geminiApiKey: 'test-gemini-paid-brand-key',
         apiTier: 'paid',
-        factCheckModel: 'gemini-4-hydrogen',
+        factCheckModel: 'gemini-helium',
       },
     });
 
@@ -293,5 +293,51 @@ describe('background/fact-check-client', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it('defensively falls back to gemini-helium when given an unknown runtime factCheckModel', async () => {
+    const legacySettings = {
+      ...DEFAULT_SETTINGS,
+      api: {
+        ...DEFAULT_SETTINGS.api,
+        geminiApiKey: 'test-gemini-paid-fallback-key',
+        apiTier: 'paid' as const,
+        factCheckModel: 'legacy-unknown-model' as unknown as typeof DEFAULT_SETTINGS.api.factCheckModel,
+      },
+    };
+
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      expect(body.model).toBe('gemini-helium');
+      expect(body.generation_config).toEqual({ thinking_level: 'low' });
+      return new Response(
+        JSON.stringify({
+          output_text: JSON.stringify({
+            verdict: 'verified',
+            summaryZh: '已安全回退至 gemini-helium 并完成核查。',
+          }),
+          usage: { total_input_tokens: 100, total_output_tokens: 50 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+
+    const res = await runFactCheck(makeTechTweet({ tweetId: 'fc_fallback' }), legacySettings, {
+      fetchImpl: fetchMock,
+    });
+    expect(res.modelUsed).toBe('gemini-helium');
+    expect(res.verdict).toBe('verified');
+    expect(res.estimatedCostUsd).toBeGreaterThan(0);
+
+    const parsedFallback = parseInteractionsFactCheckResponse({
+      tweetId: 'fc_parse_fallback',
+      modelUsed: 'legacy-unknown-model' as unknown as typeof DEFAULT_SETTINGS.api.factCheckModel,
+      checkedAt: 3000,
+      raw: {
+        output_text: JSON.stringify({ verdict: 'unverifiable', summaryZh: '暂无公开资料。' }),
+        usage: { total_input_tokens: 1000, total_output_tokens: 200 },
+      },
+    });
+    expect(parsedFallback.estimatedCostUsd).toBeGreaterThan(0);
   });
 });

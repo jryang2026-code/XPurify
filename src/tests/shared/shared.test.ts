@@ -244,11 +244,13 @@ describe('shared/storage', () => {
 
     const initial = await getSettings();
     expect(initial.schemaVersion).toBe(SETTINGS_SCHEMA_VERSION);
-    expect(initial.schemaVersion).toBe(3);
+    expect(initial.schemaVersion).toBe(4);
     expect(initial.api.decisionModel).toBe('gemini-decision-2');
+    expect(initial.api.factCheckModel).toBe('gemini-helium');
     expect(GEMINI_API_CONFIG.DECISION_MODEL).toBe('gemini-decision-2');
     expect(GEMINI_API_CONFIG.DECISION_MODELS['gemini-decision-2'].latencyHint).toBe('120–170ms');
     expect(GEMINI_API_CONFIG.DECISION_MODELS['gemini-decision-1'].id).toBe('gemini-decision-1');
+    expect(GEMINI_API_CONFIG.FACT_CHECK_MODELS['gemini-helium'].id).toBe('gemini-helium');
     expect(initial.filter.scope.scanForYou).toBe(true);
     expect(initial.filter.scope.protectFollowing).toBe(true);
     expect(initial.filter.scope.hidePromotedAds).toBe(true);
@@ -326,8 +328,9 @@ describe('shared/storage', () => {
     setMock.mockClear();
 
     const migrated = await getSettings();
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(4);
     expect(migrated.api.decisionModel).toBe('gemini-decision-2');
+    expect(migrated.api.factCheckModel).toBe('gemini-helium');
     expect(migrated.api.geminiApiKey).toBe('test-gemini-v2-key');
     expect(migrated.api.imageResolution).toBe('medium');
     // v2 customized thresholds MUST remain intact (never re-run v1->v2 rewrite!)
@@ -338,7 +341,7 @@ describe('shared/storage', () => {
     expect(migrated.filter.customRules).toHaveLength(1);
     expect(setMock).toHaveBeenCalledTimes(1);
 
-    // Subsequent read sees schemaVersion === 3 and does not write again
+    // Subsequent read sees schemaVersion === 4 and does not write again
     setMock.mockClear();
     await getSettings();
     expect(setMock).not.toHaveBeenCalled();
@@ -351,6 +354,54 @@ describe('shared/storage', () => {
       decisionModel: chosenModel,
     };
     expect(testKeyMsg.decisionModel).toBe('gemini-decision-2');
+  });
+
+  it('migrates v3 gemini-4-hydrogen factCheckModel to gemini-helium while preserving other settings', async () => {
+    expect(
+      sanitizeSettings({ api: { factCheckModel: 'gemini-4-hydrogen' } }).api.factCheckModel,
+    ).toBe('gemini-helium');
+    expect(
+      sanitizeSettings({ api: { factCheckModel: 'gemini-3.5-flash-lite' } }).api.factCheckModel,
+    ).toBe('gemini-3.5-flash-lite');
+    expect(
+      sanitizeSettings({ api: { factCheckModel: 'unknown-model' } }).api.factCheckModel,
+    ).toBe('gemini-helium');
+
+    const v3Stored = {
+      schemaVersion: 3,
+      enabled: true,
+      api: {
+        geminiApiKey: 'test-gemini-v3-key',
+        apiTier: 'paid',
+        decisionModel: 'gemini-decision-1',
+        factCheckModel: 'gemini-4-hydrogen',
+        imageResolution: 'low',
+      },
+      filter: {
+        dimensions: {
+          clickbait_hype: { id: 'clickbait_hype', enabled: true, threshold: 0.77, action: 'collapse' },
+        },
+        whitelistHandles: ['@Bob_Eng'],
+      },
+    };
+
+    await chrome.storage.local.set({ [XP_STORAGE_KEYS.SETTINGS]: v3Stored });
+    const setMock = vi.mocked(chrome.storage.local.set);
+    setMock.mockClear();
+
+    const migrated = await getSettings();
+    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.api.factCheckModel).toBe('gemini-helium');
+    expect(migrated.api.decisionModel).toBe('gemini-decision-1');
+    expect(migrated.api.geminiApiKey).toBe('test-gemini-v3-key');
+    expect(migrated.filter.dimensions.clickbait_hype.threshold).toBe(0.77);
+    expect(migrated.filter.whitelistHandles).toEqual(['bob_eng']);
+    expect(setMock).toHaveBeenCalledTimes(1);
+
+    // Subsequent read sees schemaVersion === 4 and does not write again
+    setMock.mockClear();
+    await getSettings();
+    expect(setMock).not.toHaveBeenCalled();
   });
 
   it('migrates untouched v1 defaults to v2 calibrated thresholds while preserving user overrides', async () => {
@@ -386,8 +437,9 @@ describe('shared/storage', () => {
     setMock.mockClear();
 
     const migrated = await getSettings();
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(4);
     expect(migrated.api.decisionModel).toBe('gemini-decision-2');
+    expect(migrated.api.factCheckModel).toBe('gemini-helium');
     expect(migrated.api.geminiApiKey).toBe('test-gemini-v1-key');
     expect(migrated.filter.scope.hidePromotedAds).toBe(true);
     expect(migrated.filter.dimensions.clickbait_hype.threshold).toBe(0.65);
@@ -618,7 +670,7 @@ describe('shared/db', () => {
       summaryZh: '该开源项目实际发布于 2023 年，并非今日新突破。',
       timelineNoteZh: 'GitHub 首次发布时间：2023-06',
       citations: [{ title: 'GitHub Repo', url: 'https://github.com/example/old-repo' }],
-      modelUsed: 'gemini-4-hydrogen',
+      modelUsed: 'gemini-helium',
       checkedAt: Date.now(),
     };
 

@@ -1,6 +1,6 @@
 # XPurify 隐私政策 / Privacy Policy
 
-**最后更新 / Last Updated:** 2026-12-19  
+**最后更新 / Last Updated:** 2026-12-20  
 **适用版本 / Applies to:** XPurify Chrome Extension (Manifest V3)
 
 ---

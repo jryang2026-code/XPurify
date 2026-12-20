@@ -178,7 +178,7 @@ describe('SidePanelApp', () => {
       verdictLabelZh: '暂无法证实',
       summaryZh: 'Free Tier 暂不支持 Google Search Grounding，请切换至 Paid Tier Key。',
       citations: [],
-      modelUsed: 'gemini-4-hydrogen',
+      modelUsed: 'gemini-helium',
       checkedAt: Date.now(),
       errorMessage: 'HTTP 403: Search grounding requires billing',
     };
@@ -196,7 +196,7 @@ describe('SidePanelApp', () => {
       ],
       searchEntryPointHtml:
         '<div><a href="https://www.google.com/search?q=PostgreSQL+ACID">PostgreSQL ACID</a><a href="javascript:alert(1)">XSS</a></div>',
-      modelUsed: 'gemini-4-hydrogen',
+      modelUsed: 'gemini-helium',
       checkedAt: Date.now(),
       estimatedCostUsd: 0.0012,
     };
