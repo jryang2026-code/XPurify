@@ -99,7 +99,7 @@ const BUILT_IN_RUBRICS: Record<BuiltInDimensionId, BuiltInRubricTemplate> = {
     trueDescription:
       'Strictly automated or semi-automated reply-farming text: generic hollow template sycophancy ("Spot on!", "This changes everything!", "Couldn\'t agree more!", "Great insight!"), zero-information robotic paraphrasing of the parent post, formulaic LLM cadence ("It\'s not just X, it\'s Y", "Game-changer for sure"), crypto/DAO/token/VPS/DM/bio-link promo spam, or mass automated reply farming.',
     falseDescription:
-      'Authentic human replies — explicitly EXEMPTING human humor, sarcasm, playful dev-community inside memes (e.g. "reset", playful community meme riffs, classic-game or template parodies), casual short banter ("lol", "nice", "好主意"), reaction GIFs/images, humans posting AI-generated funny/meme images (using an AI tool to generate a meme/joke image is NOT an automated AI reply bot!), paying-customer gratitude or product feedback, concrete technical questions/peer conversation, and usernames merely containing "bot" substrings (e.g. @devbot_fan).',
+      'Authentic human replies — explicitly EXEMPTING human humor, sarcasm, playful dev-community inside memes (e.g. "reset", playful community meme riffs, classic-game or template parodies), casual short banter and laughter ("哈哈", "hhhhh 确实", "草", "+1", "赞", "lol", "lmao", "nice", "好主意"), reaction GIFs/images, humans posting AI-generated funny/meme images (using an AI tool to generate a meme/joke image is NOT an automated AI reply bot!), paying-customer gratitude or product feedback, concrete technical questions/peer conversation, and usernames merely containing "bot" substrings (e.g. @devbot_fan).',
   },
   engagement_bait: {
     question:
@@ -111,11 +111,11 @@ const BUILT_IN_RUBRICS: Record<BuiltInDimensionId, BuiltInRubricTemplate> = {
   },
   toxic_shill_slop: {
     question:
-      'Is this post rage-bait, tribal flame-bait, empty zero-signal slop, crypto/DAO/token shilling, or undisclosed promotional grifting?',
+      'Is this post malicious rage-bait, tribal/personal flame-bait, crypto/DAO/token shilling, or disguised promotional/affiliate spam?',
     trueDescription:
-      'Deliberately provokes outrage or tribal/personal drama fights with zero technical substance, spams low-effort filler slop, shills crypto/DAO/tokens ($TOKEN, DAO promos, airdrops under viral posts), or pushes disguised paid-course/affiliate/marketing grifting.',
+      'Deliberately provokes outrage, hostility, or tribal/personal drama fights, shills crypto/DAO/tokens ($TOKEN, DAO promos, airdrops under viral posts), or pushes disguised paid-course, affiliate, DM-funnel, or commercial marketing spam.',
     falseDescription:
-      'Constructive criticism, thoughtful debate, genuine personal/community updates, dev-community humor/banter, or transparent product/open-source sharing by the actual maker.',
+      'Normal human social interaction and casual friendly replies — explicitly EXEMPTING short laughter, brief agreement, emojis, or lighthearted banter ("哈哈", "hhhhh 确实", "lol", "lmao", "nice", "草", "+1", "赞") that contain no hostility, promo links, or spam — as well as constructive criticism, thoughtful debate, genuine personal/community updates, and transparent product/open-source sharing.',
   },
   genuine_builder: {
     question:

@@ -123,7 +123,7 @@ export const DIMENSION_METADATA: Record<BuiltInDimensionId, DimensionMetadata> =
     labelZh: '情绪挑拨 / 水贴推广',
     shortLabelZh: '挑拨水贴',
     descriptionZh:
-      '检测刻意引战对立、毫无信息量的纯水贴、隐蔽软广喊单或币圈/灰产推广内容。',
+      '检测刻意引战对立、恶意人身攻击、隐蔽软广喊单或币圈/灰产推广内容（自动豁免“哈哈 / 确实 / +1”等正常社交回复）。',
     defaultEnabled: true,
     defaultThreshold: 0.68,
     defaultAction: 'collapse',

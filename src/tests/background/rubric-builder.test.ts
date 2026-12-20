@@ -272,4 +272,38 @@ describe('background/rubric-builder', () => {
     );
     expect(replyBatch.request.model).toBe('gemini-decision-1');
   });
+
+  it('exempts casual friendly laughter and brief social replies in toxic_shill_slop and ai_reply_bot rubrics', () => {
+    const parent: ParentTweetContext = {
+      tweetId: 'p_social',
+      authorHandle: 'tech_writer',
+      authorDisplayName: 'Tech Writer',
+      text: '这个工具大概就是大家想象中语音助手该有的样子。',
+    };
+    const replies = [
+      makeTweet({ tweetId: 'r_laugh_1', context: 'replies', isReply: true, text: 'hhhhh 确实。', parentTweet: parent }),
+      makeTweet({ tweetId: 'r_laugh_2', context: 'replies', isReply: true, text: '哈哈', parentTweet: parent }),
+    ];
+
+    const built = buildReplyBatchDecisionRequest(parent, replies, DEFAULT_SETTINGS);
+    const toxicQ = built.request.questions.r0_toxic_shill_slop;
+    const botQ = built.request.questions.r0_ai_reply_bot;
+
+    expect(toxicQ?.type).toBe('noul');
+    expect(botQ?.type).toBe('noul');
+    if (toxicQ?.type === 'noul') {
+      expect(toxicQ.instructions).not.toContain('empty zero-signal slop');
+      expect(toxicQ.criteria?.true_description).not.toContain('filler slop');
+      expect(toxicQ.criteria?.false_description).toContain('哈哈');
+      expect(toxicQ.criteria?.false_description).toContain('hhhhh 确实');
+      expect(toxicQ.criteria?.false_description).toContain('lol');
+      expect(toxicQ.criteria?.false_description).toContain('+1');
+    }
+    if (botQ?.type === 'noul') {
+      expect(botQ.criteria?.false_description).toContain('哈哈');
+      expect(botQ.criteria?.false_description).toContain('hhhhh 确实');
+      expect(botQ.criteria?.false_description).toContain('lol');
+      expect(botQ.criteria?.false_description).toContain('+1');
+    }
+  });
 });
