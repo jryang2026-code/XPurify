@@ -130,7 +130,7 @@ const TONE_CLASSES: Record<BadgeTone, string> = {
 export function resolveDimensionTone(dimensionId?: string): BadgeTone {
   if (!dimensionId) return 'slate';
   if (dimensionId in DIMENSION_METADATA) {
-    return DIMENSION_METADATA[dimensionId as BuiltInDimensionId].badgeColor;
+    return DIMENSION_METADATA[dimensionId as BuiltInDimensionId]?.badgeColor ?? 'slate';
   }
   if (dimensionId.startsWith('custom_')) return 'sky';
   return 'slate';
@@ -149,7 +149,7 @@ export function ProbabilityPill({
     tone ?? (probability >= 0.85 ? 'rose' : probability >= 0.7 ? 'amber' : 'slate');
   return (
     <span
-      className={`xp-tabular inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-tight ${TONE_CLASSES[autoTone]}`}
+      className={`xp-tabular inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-tight ${TONE_CLASSES[autoTone] ?? TONE_CLASSES.slate}`}
     >
       {label ? <span>{label}</span> : null}
       <span>{formatPercent(probability)}</span>
@@ -171,7 +171,7 @@ export function ReasonBadge({
   const resolvedTone = tone ?? resolveDimensionTone(dimensionId);
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-tight ${TONE_CLASSES[resolvedTone]}`}
+      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-tight ${TONE_CLASSES[resolvedTone] ?? TONE_CLASSES.slate}`}
     >
       {dimensionId === 'genuine_builder' ? (
         <Sparkles className="h-3 w-3 shrink-0" />

@@ -90,7 +90,11 @@ export function useDashboard(options?: UseDashboardOptions): UseDashboardReturn 
       if (!mountedRef.current) return;
 
       if (res.ok) {
-        setSnapshot(res.data.snapshot);
+        const sanitizedSnapshot: DashboardSnapshot = {
+          ...res.data.snapshot,
+          settings: sanitizeSettings(res.data.snapshot.settings),
+        };
+        setSnapshot(sanitizedSnapshot);
         setError(null);
       } else {
         setError(res.error);
@@ -183,7 +187,8 @@ export function useDashboard(options?: UseDashboardOptions): UseDashboardReturn 
       if (!mountedRef.current) return { ok: res.ok, error: res.ok ? undefined : res.error };
 
       if (res.ok) {
-        setSnapshot((prev) => (prev ? { ...prev, settings: res.data.settings } : prev));
+        const nextSettings = sanitizeSettings(res.data.settings);
+        setSnapshot((prev) => (prev ? { ...prev, settings: nextSettings } : prev));
         return { ok: true };
       }
       void refresh(true);
@@ -206,7 +211,8 @@ export function useDashboard(options?: UseDashboardOptions): UseDashboardReturn 
     }): Promise<MutationOutcome> => {
       const res = await sendRuntimeMessage({ type: 'TRUST_AUTHOR', ...input });
       if (res.ok) {
-        setSnapshot((prev) => (prev ? { ...prev, settings: res.data.settings } : prev));
+        const nextSettings = sanitizeSettings(res.data.settings);
+        setSnapshot((prev) => (prev ? { ...prev, settings: nextSettings } : prev));
         void refresh(true);
         return { ok: true };
       }
@@ -219,7 +225,8 @@ export function useDashboard(options?: UseDashboardOptions): UseDashboardReturn 
     async (handle: string): Promise<MutationOutcome> => {
       const res = await sendRuntimeMessage({ type: 'UNTRUST_AUTHOR', handle });
       if (res.ok) {
-        setSnapshot((prev) => (prev ? { ...prev, settings: res.data.settings } : prev));
+        const nextSettings = sanitizeSettings(res.data.settings);
+        setSnapshot((prev) => (prev ? { ...prev, settings: nextSettings } : prev));
         void refresh(true);
         return { ok: true };
       }
@@ -238,7 +245,8 @@ export function useDashboard(options?: UseDashboardOptions): UseDashboardReturn 
     }): Promise<MutationOutcome> => {
       const res = await sendRuntimeMessage({ type: 'LOCAL_MUTE_AUTHOR', ...input });
       if (res.ok) {
-        setSnapshot((prev) => (prev ? { ...prev, settings: res.data.settings } : prev));
+        const nextSettings = sanitizeSettings(res.data.settings);
+        setSnapshot((prev) => (prev ? { ...prev, settings: nextSettings } : prev));
         void refresh(true);
         return { ok: true };
       }
@@ -251,7 +259,8 @@ export function useDashboard(options?: UseDashboardOptions): UseDashboardReturn 
     async (handle: string): Promise<MutationOutcome> => {
       const res = await sendRuntimeMessage({ type: 'LOCAL_UNMUTE_AUTHOR', handle });
       if (res.ok) {
-        setSnapshot((prev) => (prev ? { ...prev, settings: res.data.settings } : prev));
+        const nextSettings = sanitizeSettings(res.data.settings);
+        setSnapshot((prev) => (prev ? { ...prev, settings: nextSettings } : prev));
         void refresh(true);
         return { ok: true };
       }

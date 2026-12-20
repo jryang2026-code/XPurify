@@ -66,7 +66,7 @@ export function OptionsApp() {
     if (!mountedRef.current) return;
 
     if (settingsRes.ok) {
-      setSettings(settingsRes.data.settings);
+      setSettings(sanitizeSettings(settingsRes.data.settings));
       setError(null);
     } else {
       setError(settingsRes.error);
@@ -132,7 +132,7 @@ export function OptionsApp() {
       setSaving(false);
 
       if (res.ok) {
-        setSettings(res.data.settings);
+        setSettings(sanitizeSettings(res.data.settings));
         if (toastText) {
           notify('success', toastText);
         }
@@ -293,7 +293,7 @@ export function OptionsApp() {
                   <ListsAndDataSection
                     settings={settings}
                     circuitBreaker={circuitBreaker}
-                    onSettingsReplaced={setSettings}
+                    onSettingsReplaced={(next) => setSettings(sanitizeSettings(next))}
                     onPatch={handlePatch}
                     onResetCircuitBreaker={handleResetCircuitBreaker}
                     onNotify={notify}

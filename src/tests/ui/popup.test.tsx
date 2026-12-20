@@ -180,4 +180,47 @@ describe('PopupApp', () => {
     // Did NOT need to fall back to runtime OPEN_SIDE_PANEL message
     expect(ctrl.sentMessages.some((m) => m.type === 'OPEN_SIDE_PANEL')).toBe(false);
   });
+
+  it('safely handles legacy v4 settings missing intensityPreset/calmPillStyle/showBadgeCount and custom preset without crashing', async () => {
+    const baseSettings = createMockSettings();
+    const legacyV4Settings = {
+      ...baseSettings,
+      schemaVersion: 4,
+      filter: {
+        ...baseSettings.filter,
+        intensityPreset: undefined,
+        calmPillStyle: undefined,
+      },
+      safety: {
+        ...baseSettings.safety,
+        showBadgeCount: undefined,
+      },
+    } as unknown as typeof baseSettings;
+
+    let currentSettings = legacyV4Settings;
+    installChromeMock((msg) => {
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot: createMockSnapshot({ settings: currentSettings }) };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<PopupApp />);
+    expect(harness.container.querySelector('[data-testid="popup-intensity-bar"]')?.textContent).toContain(
+      '平衡 · 推荐',
+    );
+    await harness.unmount();
+    harness = null;
+
+    // Also verify custom preset renders 自定义 pill without throwing
+    currentSettings = createMockSettings({
+      filter: {
+        dimensions: { implausible_tech: { threshold: 0.83 } },
+      },
+    });
+    harness = await renderUi(<PopupApp />);
+    expect(
+      harness.container.querySelector('[data-testid="popup-intensity-custom"]')?.textContent,
+    ).toBe('自定义');
+  });
 });

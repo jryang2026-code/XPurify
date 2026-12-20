@@ -43,7 +43,10 @@ export function StrategySection({ settings, onPatch, onNotify }: StrategySection
 
   const handleSelectPreset = (presetId: Exclude<FilterIntensityPreset, 'custom'>) => {
     const cfg = INTENSITY_PRESET_CONFIGS[presetId];
-    void onPatch(buildIntensityPresetPatch(presetId), `已切换净化强度：${cfg.labelZh}`);
+    void onPatch(
+      buildIntensityPresetPatch(presetId),
+      `已切换净化强度：${cfg?.labelZh ?? presetId}`,
+    );
   };
 
   const handleToggleHypeGroup = (next: boolean) => {
@@ -63,9 +66,9 @@ export function StrategySection({ settings, onPatch, onNotify }: StrategySection
   };
 
   const activePresetLabel =
-    intensityPreset === 'custom'
-      ? '自定义阈值'
-      : INTENSITY_PRESET_CONFIGS[intensityPreset].shortLabelZh;
+    intensityPreset && intensityPreset !== 'custom'
+      ? (INTENSITY_PRESET_CONFIGS[intensityPreset]?.shortLabelZh ?? '自定义阈值')
+      : '自定义阈值';
 
   return (
     <div className="space-y-4" data-testid="options-section-strategy">

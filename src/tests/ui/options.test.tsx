@@ -311,4 +311,62 @@ describe('OptionsApp (v0.4 Calm Focus 3-Tab Studio)', () => {
     await clickEl(resetBtn ?? null);
     expect(ctrl.sentMessages.some((m) => m.type === 'RESET_CIRCUIT_BREAKER')).toBe(true);
   });
+
+  it('safely renders legacy v4 settings missing intensityPreset/calmPillStyle/showBadgeCount and custom preset without crashing', async () => {
+    const baseSettings = createMockSettings();
+    const legacyV4Settings = {
+      ...baseSettings,
+      schemaVersion: 4,
+      filter: {
+        ...baseSettings.filter,
+        intensityPreset: undefined,
+        calmPillStyle: undefined,
+      },
+      safety: {
+        ...baseSettings.safety,
+        showBadgeCount: undefined,
+      },
+    } as unknown as typeof baseSettings;
+
+    let currentSettings = legacyV4Settings;
+    installChromeMock((msg) => {
+      if (msg.type === 'GET_SETTINGS') {
+        return { ok: true, settings: currentSettings };
+      }
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot: createMockSnapshot({ settings: currentSettings }) };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<OptionsApp />);
+    expect(
+      harness.container.querySelector('[data-testid="btn-intensity-balanced"]')?.getAttribute(
+        'aria-pressed',
+      ),
+    ).toBe('true');
+    expect(
+      harness.container.querySelector('[data-testid="toggle-calm-pill-style"]')?.getAttribute(
+        'aria-checked',
+      ),
+    ).toBe('true');
+    await harness.unmount();
+    harness = null;
+
+    // Custom preset renders 自定义 pill and drawer summary cleanly
+    currentSettings = createMockSettings({
+      filter: {
+        dimensions: { clickbait_hype: { threshold: 0.81 } },
+      },
+    });
+    harness = await renderUi(<OptionsApp />);
+    expect(
+      harness.container.querySelector('[data-testid="badge-intensity-custom"]')?.textContent,
+    ).toBe('自定义');
+    expect(
+      harness.container
+        .querySelector('[data-testid="drawer-advanced-dimensions"] summary')
+        ?.textContent,
+    ).toContain('自定义阈值');
+  });
 });

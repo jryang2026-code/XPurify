@@ -163,7 +163,7 @@ export function StagingQueueTab({
       setSelectedHandles(new Set());
       onNotify(
         'info',
-        `已启动${ACTION_TYPE_LABELS[actionType]}，共 ${targetHandles.length} 个账号`,
+        `已启动${ACTION_TYPE_LABELS[actionType] ?? actionType}，共 ${targetHandles.length} 个账号`,
       );
     } else {
       onNotify('error', res.error || '启动批量执行失败');
@@ -178,7 +178,10 @@ export function StagingQueueTab({
     const res = await onExecuteSingle(item.handle, actionType, item.sourceTweetId);
     setBusyHandle(null);
     if (res.ok) {
-      onNotify('success', `已对 @${item.handle} 执行${ACTION_TYPE_LABELS[actionType]}`);
+      onNotify(
+        'success',
+        `已对 @${item.handle} 执行${ACTION_TYPE_LABELS[actionType] ?? actionType}`,
+      );
     } else {
       onNotify('error', res.error || `执行失败：@${item.handle}`);
     }
@@ -285,7 +288,7 @@ export function StagingQueueTab({
               />
               <span>{batchState.paused ? '批量队列已暂停' : '批量队列执行中'}</span>
               <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-                {ACTION_TYPE_LABELS[batchState.actionType]}
+                {ACTION_TYPE_LABELS[batchState.actionType] ?? batchState.actionType}
               </span>
             </div>
             <span className="xp-tabular text-xs font-semibold text-sky-300">
@@ -455,7 +458,7 @@ export function StagingQueueTab({
             const isActionable = item.status === 'pending' || item.status === 'failed';
             const isSelected = selectedHandles.has(item.handleLower);
             const isBusy = busyHandle === item.handleLower;
-            const statusInfo = STATUS_BADGE[item.status];
+            const statusInfo = STATUS_BADGE[item.status] ?? STATUS_BADGE.pending;
 
             return (
               <article

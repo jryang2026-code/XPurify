@@ -97,6 +97,11 @@ export function PopupApp() {
 
   const imageResolution = settings?.api.imageResolution ?? 'low';
   const imageVisionEnabled = imageResolution !== 'off';
+  const activePreset = settings?.filter.intensityPreset;
+  const activePresetCfg =
+    activePreset && activePreset !== 'custom'
+      ? INTENSITY_PRESET_CONFIGS[activePreset]
+      : undefined;
 
   return (
     <div className="w-[360px] bg-[#0B0F14] text-slate-100 select-none">
@@ -243,7 +248,7 @@ export function PopupApp() {
             >
               <div className="mb-1.5 flex items-center justify-between px-0.5 text-[11px]">
                 <span className="font-medium text-slate-300">净化强度</span>
-                {settings.filter.intensityPreset === 'custom' ? (
+                {activePreset === 'custom' ? (
                   <span
                     data-testid="popup-intensity-custom"
                     className="rounded-full border border-amber-500/35 bg-amber-500/15 px-1.5 py-0 text-[10px] font-medium text-amber-200"
@@ -252,7 +257,7 @@ export function PopupApp() {
                   </span>
                 ) : (
                   <span className="text-[10px] text-slate-500">
-                    {INTENSITY_PRESET_CONFIGS[settings.filter.intensityPreset].labelZh}
+                    {activePresetCfg?.labelZh ?? INTENSITY_PRESET_CONFIGS.balanced.labelZh}
                   </span>
                 )}
               </div>

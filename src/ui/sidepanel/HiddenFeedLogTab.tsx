@@ -423,7 +423,7 @@ export function HiddenFeedLogTab({
                       </span>
                     ) : null}
                     <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-slate-400">
-                      {SOURCE_LABELS[ev.source]}
+                      {SOURCE_LABELS[ev.source] ?? '已评估'}
                     </span>
                     <span>{formatRelativeTime(ev.evaluatedAt)}</span>
                   </div>
@@ -532,9 +532,11 @@ export function HiddenFeedLogTab({
                             </span>
                             {!isFcError ? (
                               <span
-                                className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${VERDICT_TONES[fc.verdict]}`}
+                                className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${VERDICT_TONES[fc.verdict] ?? VERDICT_TONES.unverifiable}`}
                               >
-                                {fc.verdictLabelZh || FACT_CHECK_VERDICT_LABELS_ZH[fc.verdict]}
+                                {fc.verdictLabelZh ||
+                                  FACT_CHECK_VERDICT_LABELS_ZH[fc.verdict] ||
+                                  '核查结论'}
                               </span>
                             ) : null}
                           </div>

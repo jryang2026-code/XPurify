@@ -506,7 +506,10 @@ export function AuthorsAndListsTab({
         ) : (
           <div className="space-y-1.5">
             {auditLog.map((entry, idx) => {
-              const actionMeta = AUDIT_ACTION_LABELS[entry.action];
+              const actionMeta = AUDIT_ACTION_LABELS[entry.action] ?? {
+                label: String(entry.action || '操作'),
+                tone: 'text-slate-300 bg-slate-800 border-slate-700',
+              };
               const methodMeta = entry.method ? METHOD_BADGES[entry.method] : undefined;
               return (
                 <div
