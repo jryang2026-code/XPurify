@@ -7,6 +7,7 @@ import {
   handleBatchTickAlarm,
   isProfileTabUrlReady,
   pauseBatchExecution,
+  refreshActionBadge,
   resetBlockQueueRuntimeForTests,
   resetCircuitBreaker,
   resumeBatchExecution,
@@ -972,5 +973,62 @@ describe('background/block-queue & router', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it('suppresses routine staging badge count when safety.showBadgeCount is false, refreshes on UPDATE_SETTINGS, and always shows circuit-breaker !', async () => {
+    const optionsSender = {
+      url: 'chrome-extension://abcdef123456/options.html',
+    } as unknown as chrome.runtime.MessageSender;
+
+    // Seed two pending staging items
+    await upsertStagingQueueItem({
+      handle: 'BadgeBotOne',
+      displayName: 'Badge Bot One',
+      reason: 'AI 自动回复 Bot',
+      confidence: 0.94,
+      sourceTweetId: 'tw_badge_1',
+      sourceTweetSnippet: 'Spot on!',
+      flaggedCount: 2,
+    });
+    await upsertStagingQueueItem({
+      handle: 'BadgeBotTwo',
+      displayName: 'Badge Bot Two',
+      reason: 'AI 自动回复 Bot',
+      confidence: 0.93,
+      sourceTweetId: 'tw_badge_2',
+      sourceTweetSnippet: 'Game changer!',
+      flaggedCount: 3,
+    });
+
+    // 1. Default calm mode (safety.showBadgeCount === false): ZERO red dot even with 2 pending items
+    expect((await getSettings()).safety.showBadgeCount).toBe(false);
+    await refreshActionBadge();
+    expect(env.badgeText).toBe('');
+
+    // 2. Enabling safety.showBadgeCount via UPDATE_SETTINGS immediately displays pending count
+    const enableRes = await handleRuntimeMessage(
+      { type: 'UPDATE_SETTINGS', patch: { safety: { showBadgeCount: true } } },
+      optionsSender,
+    );
+    expect(enableRes.ok).toBe(true);
+    expect(env.badgeText).toBe('2');
+    expect(env.badgeColor).toBe('#F59E0B');
+
+    // 3. Disabling safety.showBadgeCount via UPDATE_SETTINGS immediately clears the badge
+    const disableRes = await handleRuntimeMessage(
+      { type: 'UPDATE_SETTINGS', patch: { safety: { showBadgeCount: false } } },
+      optionsSender,
+    );
+    expect(disableRes.ok).toBe(true);
+    expect(env.badgeText).toBe('');
+
+    // 4. Even with showBadgeCount === false, a tripped circuit breaker ALWAYS shows '!'
+    await tripCircuitBreaker({ reason: 'HTTP 429 from X', httpStatus: 429 });
+    expect(env.badgeText).toBe('!');
+    expect(env.badgeColor).toBe('#E11D48');
+
+    // Resetting circuit breaker returns badge to '' while showBadgeCount === false
+    await resetCircuitBreaker();
+    expect(env.badgeText).toBe('');
   });
 });

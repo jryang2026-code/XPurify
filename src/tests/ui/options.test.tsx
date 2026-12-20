@@ -21,8 +21,118 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe('OptionsApp', () => {
-  it('tests API key connectivity and updates dimension thresholds & builder protection', async () => {
+describe('OptionsApp (v0.4 Calm Focus 3-Tab Studio)', () => {
+  it('renders 3 core tabs, supports 3-level intensity presets, 4 plain-language toggles, calmPillStyle, and advanced Dimensions drawer', async () => {
+    let settings = createMockSettings();
+    const ctrl = installChromeMock((msg) => {
+      if (msg.type === 'GET_SETTINGS') {
+        return { ok: true, settings };
+      }
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot: createMockSnapshot({ settings }) };
+      }
+      if (msg.type === 'UPDATE_SETTINGS') {
+        settings = mergeSettingsPatch(settings, msg.patch);
+        return { ok: true, settings };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<OptionsApp />);
+    const { container } = harness;
+
+    // Streamlined 3-tab sidebar navigation, defaulting to 净化策略
+    expect(container.querySelectorAll('nav[aria-label="设置分类导航"] button')).toHaveLength(3);
+    expect(container.querySelector('[data-testid="options-section-strategy"]')).not.toBeNull();
+
+    // 3-level intensity selector defaults to balanced
+    const balancedBtn = container.querySelector(
+      '[data-testid="btn-intensity-balanced"]',
+    ) as HTMLButtonElement;
+    const strictBtn = container.querySelector(
+      '[data-testid="btn-intensity-strict"]',
+    ) as HTMLButtonElement;
+    const gentleBtn = container.querySelector(
+      '[data-testid="btn-intensity-gentle"]',
+    ) as HTMLButtonElement;
+    expect(balancedBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Click 洁癖 -> dispatches buildIntensityPresetPatch('strict')
+    await clickEl(strictBtn);
+    expect(settings.filter.intensityPreset).toBe('strict');
+    expect(settings.filter.dimensions.clickbait_hype.threshold).toBe(0.56);
+    expect(settings.filter.dimensions.ai_reply_bot.threshold).toBe(0.78);
+    expect(settings.filter.builderProtectionThreshold).toBe(0.72);
+    expect(strictBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Click 轻度 -> dispatches buildIntensityPresetPatch('gentle')
+    await clickEl(gentleBtn);
+    expect(settings.filter.intensityPreset).toBe('gentle');
+    expect(settings.filter.dimensions.ai_reply_bot.threshold).toBe(0.9);
+
+    // 4 plain-language toggles:
+    // 1) Hype group toggles 4 dimensions together
+    await clickEl(container.querySelector('[data-testid="toggle-group-hype"]'));
+    expect(settings.filter.dimensions.clickbait_hype.enabled).toBe(false);
+    expect(settings.filter.dimensions.implausible_tech.enabled).toBe(false);
+    expect(settings.filter.dimensions.rehashed_old_tech.enabled).toBe(false);
+    expect(settings.filter.dimensions.engagement_bait.enabled).toBe(false);
+    // Re-enable hype group
+    await clickEl(container.querySelector('[data-testid="toggle-group-hype"]'));
+    expect(settings.filter.dimensions.implausible_tech.enabled).toBe(true);
+
+    // 2) AI reply bot & 3) Toxic shill slop
+    await clickEl(container.querySelector('[data-testid="toggle-group-ai-bot"]'));
+    expect(settings.filter.dimensions.ai_reply_bot.enabled).toBe(false);
+    await clickEl(container.querySelector('[data-testid="toggle-group-shill"]'));
+    expect(settings.filter.dimensions.toxic_shill_slop.enabled).toBe(false);
+
+    // 4) Promoted ads card rendered strictly ONCE across Options
+    expect(container.querySelectorAll('[data-testid="card-hide-promoted-ads"]')).toHaveLength(1);
+    const adToggle = container.querySelector(
+      '[data-testid="toggle-hide-promoted-ads"]',
+    ) as HTMLButtonElement;
+    expect(adToggle.getAttribute('aria-checked')).toBe('true');
+    await clickEl(adToggle);
+    expect(settings.filter.scope.hidePromotedAds).toBe(false);
+
+    // Calm pill grayscale visual toggle (default ON)
+    const calmToggle = container.querySelector(
+      '[data-testid="toggle-calm-pill-style"]',
+    ) as HTMLButtonElement;
+    expect(calmToggle.getAttribute('aria-checked')).toBe('true');
+    await clickEl(calmToggle);
+    expect(settings.filter.calmPillStyle).toBe(false);
+
+    // Advanced Dimensions <details> drawer starts closed; expanding reveals sliders & Builder card
+    const dimDrawer = container.querySelector(
+      '[data-testid="drawer-advanced-dimensions"]',
+    ) as HTMLDetailsElement;
+    expect(dimDrawer.open).toBe(false);
+    dimDrawer.open = true;
+
+    expect(container.querySelector('[data-testid="options-section-dimensions"]')).not.toBeNull();
+    expect(container.textContent).toContain('以一线开源作者与硬核工程师的实战内容为校准基准');
+
+    // Fine-tuning implausible_tech slider transitions preset to 'custom' & shows 自定义 badge
+    const slider = container.querySelector(
+      '[data-testid="slider-dim-implausible_tech"]',
+    ) as HTMLInputElement;
+    await setInputValue(slider, '0.85');
+    expect(
+      ctrl.sentMessages.some(
+        (m) =>
+          m.type === 'UPDATE_SETTINGS' &&
+          m.patch.filter?.dimensions?.implausible_tech?.threshold === 0.85,
+      ),
+    ).toBe(true);
+    expect(settings.filter.intensityPreset).toBe('custom');
+    expect(container.querySelector('[data-testid="badge-intensity-custom"]')?.textContent).toBe(
+      '自定义',
+    );
+  });
+
+  it('supports API key testing + advanced Decision 2/1 drawer, Custom Rules CRUD, and Lists & Data tab', async () => {
     let settings = createMockSettings({ api: { geminiApiKey: '' } });
     const ctrl = installChromeMock((msg) => {
       if (msg.type === 'GET_SETTINGS') {
@@ -45,110 +155,6 @@ describe('OptionsApp', () => {
           tierHint: 'Paid Tier',
         };
       }
-      return { ok: false, error: `Unhandled ${msg.type}` };
-    });
-
-    harness = await renderUi(<OptionsApp />);
-    const { container } = harness;
-
-    // Section 1: API & Model -> enter API key, verify Decision 2 default & model switch + test connectivity
-    const dec2Btn = container.querySelector(
-      '[data-testid="btn-decision-model-gemini-decision-2"]',
-    ) as HTMLButtonElement;
-    const dec1Btn = container.querySelector(
-      '[data-testid="btn-decision-model-gemini-decision-1"]',
-    ) as HTMLButtonElement;
-    expect(dec2Btn).not.toBeNull();
-    expect(dec1Btn).not.toBeNull();
-    expect(dec2Btn.getAttribute('aria-pressed')).toBe('true');
-
-    const keyInput = container.querySelector(
-      '[data-testid="input-gemini-api-key"]',
-    ) as HTMLInputElement;
-    await setInputValue(keyInput, 'test-gemini-auth-key-999');
-    await clickEl(container.querySelector('[data-testid="btn-test-api-key"]'));
-
-    expect(
-      ctrl.sentMessages.some(
-        (m) =>
-          m.type === 'TEST_API_KEY' &&
-          m.apiKey === 'test-gemini-auth-key-999' &&
-          m.decisionModel === 'gemini-decision-2',
-      ),
-    ).toBe(true);
-    const testResult = container.querySelector('[data-testid="api-key-test-result"]');
-    expect(testResult?.textContent).toContain('连接正常');
-    expect(testResult?.textContent).toContain('142 ms');
-    expect(testResult?.textContent).toContain('gemini-decision-2');
-
-    // Switch Stage-1 model to gemini-decision-1 and re-test
-    await clickEl(dec1Btn);
-    expect(
-      ctrl.sentMessages.some(
-        (m) => m.type === 'UPDATE_SETTINGS' && m.patch.api?.decisionModel === 'gemini-decision-1',
-      ),
-    ).toBe(true);
-    expect(dec1Btn.getAttribute('aria-pressed')).toBe('true');
-
-    await clickEl(container.querySelector('[data-testid="btn-test-api-key"]'));
-    expect(
-      ctrl.sentMessages.some(
-        (m) =>
-          m.type === 'TEST_API_KEY' &&
-          m.apiKey === 'test-gemini-auth-key-999' &&
-          m.decisionModel === 'gemini-decision-1',
-      ),
-    ).toBe(true);
-
-    // Section 2: Dimensions & Builder Protection
-    await clickEl(container.querySelector('[data-testid="options-nav-dimensions"]'));
-    expect(container.querySelector('[data-testid="options-section-dimensions"]')).not.toBeNull();
-    expect(container.textContent).toContain('以一线开源作者与硬核工程师的实战内容为校准基准');
-
-    // Update implausible_tech threshold slider
-    const slider = container.querySelector(
-      '[data-testid="slider-dim-implausible_tech"]',
-    ) as HTMLInputElement;
-    await setInputValue(slider, '0.85');
-    expect(
-      ctrl.sentMessages.some(
-        (m) =>
-          m.type === 'UPDATE_SETTINGS' &&
-          m.patch.filter?.dimensions?.implausible_tech?.threshold === 0.85,
-      ),
-    ).toBe(true);
-    expect(
-      container.querySelector('[data-testid="threshold-value-implausible_tech"]')?.textContent,
-    ).toBe('85%');
-
-    // Switch implausible_tech action to stage_block
-    const dimCard = container.querySelector('[data-testid="dimension-card-implausible_tech"]');
-    const stageBtn = Array.from(dimCard?.querySelectorAll('button') ?? []).find((b) =>
-      b.textContent?.includes('折叠+进队列'),
-    );
-    await clickEl(stageBtn ?? null);
-    expect(
-      ctrl.sentMessages.some(
-        (m) =>
-          m.type === 'UPDATE_SETTINGS' &&
-          m.patch.filter?.dimensions?.implausible_tech?.action === 'stage_block',
-      ),
-    ).toBe(true);
-  });
-
-  it('supports full Custom Natural-Language Rules CRUD and Data Maintenance import/cache actions', async () => {
-    let settings = createMockSettings();
-    const ctrl = installChromeMock((msg) => {
-      if (msg.type === 'GET_SETTINGS') {
-        return { ok: true, settings };
-      }
-      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
-        return { ok: true, snapshot: createMockSnapshot({ settings }) };
-      }
-      if (msg.type === 'UPDATE_SETTINGS') {
-        settings = mergeSettingsPatch(settings, msg.patch);
-        return { ok: true, settings };
-      }
       if (msg.type === 'IMPORT_CONFIG') {
         return { ok: false, error: '配置文件不是有效的 JSON 格式' };
       }
@@ -167,16 +173,10 @@ describe('OptionsApp', () => {
     harness = await renderUi(<OptionsApp />);
     const { container } = harness;
 
-    // Navigate to Custom Rules section
-    await clickEl(container.querySelector('[data-testid="options-nav-custom_rules"]'));
-    expect(container.querySelector('[data-testid="options-section-custom-rules"]')).not.toBeNull();
-
-    // 1. Apply one-click preset template
+    // 1. Custom Rules CRUD directly on Strategy tab (default active)
     await clickEl(container.querySelector('[data-testid="btn-preset-preset_ai_prompt_course"]'));
     expect(settings.filter.customRules).toHaveLength(1);
-    expect(container.textContent).toContain('过滤卖 AI 提示词/付费课营销号');
 
-    // 2. Create custom rule via form
     await setInputValue(
       container.querySelector('[data-testid="input-rule-name"]') as HTMLInputElement,
       '过滤币圈土狗喊单',
@@ -190,16 +190,11 @@ describe('OptionsApp', () => {
       'stage_block',
     );
     await clickEl(container.querySelector('[data-testid="btn-submit-rule"]'));
-
     expect(settings.filter.customRules).toHaveLength(2);
     const createdRule = settings.filter.customRules[1];
     expect(createdRule?.name).toBe('过滤币圈土狗喊单');
-    expect(createdRule?.action).toBe('stage_block');
 
-    // 3. Edit the newly created rule
-    await clickEl(
-      container.querySelector(`[data-testid="btn-edit-rule-${createdRule?.id}"]`),
-    );
+    await clickEl(container.querySelector(`[data-testid="btn-edit-rule-${createdRule?.id}"]`));
     await setInputValue(
       container.querySelector('[data-testid="input-rule-name"]') as HTMLInputElement,
       '过滤土狗与合约带单',
@@ -207,23 +202,79 @@ describe('OptionsApp', () => {
     await clickEl(container.querySelector('[data-testid="btn-submit-rule"]'));
     expect(settings.filter.customRules[1]?.name).toBe('过滤土狗与合约带单');
 
-    // 4. Delete the preset rule
     await clickEl(
       container.querySelector('[data-testid="btn-delete-rule-preset_ai_prompt_course"]'),
     );
     expect(settings.filter.customRules).toHaveLength(1);
 
-    // 5. Navigate to Data & Maintenance -> test invalid JSON import error & Clear Cache
-    await clickEl(container.querySelector('[data-testid="options-nav-data"]'));
-    expect(container.querySelector('[data-testid="options-section-data"]')).not.toBeNull();
+    // 2. Navigate to API 与模型 tab
+    await clickEl(container.querySelector('[data-testid="options-nav-api"]'));
+    expect(container.querySelector('[data-testid="options-section-api"]')).not.toBeNull();
 
-    // Checkbox include API key defaults to unchecked
+    // Advanced API drawer collapsed by default with live summary
+    const apiDrawer = container.querySelector(
+      '[data-testid="drawer-advanced-api"]',
+    ) as HTMLDetailsElement;
+    expect(apiDrawer.open).toBe(false);
+    expect(apiDrawer.querySelector('summary')?.textContent).toContain(
+      'gemini-decision-2 · 低清审图 · gemini-helium 核查',
+    );
+
+    // Test API key forwards default gemini-decision-2
+    const keyInput = container.querySelector(
+      '[data-testid="input-gemini-api-key"]',
+    ) as HTMLInputElement;
+    await setInputValue(keyInput, 'test-gemini-auth-key-999');
+    await clickEl(container.querySelector('[data-testid="btn-test-api-key"]'));
+    expect(
+      ctrl.sentMessages.some(
+        (m) =>
+          m.type === 'TEST_API_KEY' &&
+          m.apiKey === 'test-gemini-auth-key-999' &&
+          m.decisionModel === 'gemini-decision-2',
+      ),
+    ).toBe(true);
+    expect(container.querySelector('[data-testid="api-key-test-result"]')?.textContent).toContain(
+      '142 ms',
+    );
+
+    // Expand advanced API drawer -> switch to gemini-decision-1 and re-test
+    apiDrawer.open = true;
+    const dec1Btn = container.querySelector(
+      '[data-testid="btn-decision-model-gemini-decision-1"]',
+    ) as HTMLButtonElement;
+    await clickEl(dec1Btn);
+    expect(settings.api.decisionModel).toBe('gemini-decision-1');
+    await clickEl(container.querySelector('[data-testid="btn-test-api-key"]'));
+    expect(
+      ctrl.sentMessages.some(
+        (m) => m.type === 'TEST_API_KEY' && m.decisionModel === 'gemini-decision-1',
+      ),
+    ).toBe(true);
+
+    // 3. Navigate to 名单与数据 tab
+    await clickEl(container.querySelector('[data-testid="options-nav-lists_data"]'));
+    expect(container.querySelector('[data-testid="options-section-lists-data"]')).not.toBeNull();
+
+    // Healthy state: NO top circuit breaker banner, and NO duplicate promoted-ad card
+    expect(container.querySelector('[data-testid="circuit-breaker-banner"]')).toBeNull();
+    expect(container.querySelectorAll('[data-testid="card-hide-promoted-ads"]')).toHaveLength(0);
+    expect(container.textContent).toContain('已关注好友的转推（RT）将按原帖作者独立判定');
+
+    // Quiet preferences: showBadgeCount defaults OFF, toggling dispatches UPDATE_SETTINGS
+    const badgeToggle = container.querySelector(
+      '[data-testid="toggle-show-badge-count"]',
+    ) as HTMLButtonElement;
+    expect(badgeToggle.getAttribute('aria-checked')).toBe('false');
+    await clickEl(badgeToggle);
+    expect(settings.safety.showBadgeCount).toBe(true);
+
+    // Data Maintenance: export includeApiKey defaults false, invalid JSON error toast, cache clear
     const includeKeyCb = container.querySelector(
       '[data-testid="checkbox-export-include-key"]',
     ) as HTMLInputElement;
     expect(includeKeyCb.checked).toBe(false);
 
-    // Invalid JSON import displays error toast
     await setInputValue(
       container.querySelector('[data-testid="textarea-import-json"]') as HTMLTextAreaElement,
       '{bad json',
@@ -233,7 +284,6 @@ describe('OptionsApp', () => {
       '配置文件不是有效的 JSON 格式',
     );
 
-    // Clear decisions cache
     await clickEl(container.querySelector('[data-testid="btn-clear-decisions-cache"]'));
     expect(
       ctrl.sentMessages.some((m) => m.type === 'CLEAR_CACHE' && m.target === 'decisions'),
@@ -241,38 +291,21 @@ describe('OptionsApp', () => {
 
     // Two-step Clear All confirm guard
     await clickEl(container.querySelector('[data-testid="btn-clear-all-request"]'));
-    expect(
-      ctrl.sentMessages.some((m) => m.type === 'CLEAR_CACHE' && m.target === 'all'),
-    ).toBe(false);
+    expect(ctrl.sentMessages.some((m) => m.type === 'CLEAR_CACHE' && m.target === 'all')).toBe(
+      false,
+    );
     await clickEl(container.querySelector('[data-testid="btn-clear-all-confirm"]'));
-    expect(
-      ctrl.sentMessages.some((m) => m.type === 'CLEAR_CACHE' && m.target === 'all'),
-    ).toBe(true);
+    expect(ctrl.sentMessages.some((m) => m.type === 'CLEAR_CACHE' && m.target === 'all')).toBe(
+      true,
+    );
 
-    // Navigate to Scope & Display section -> verify v0.2 hidePromotedAds toggle & protectFollowing copy
-    await clickEl(container.querySelector('[data-testid="options-nav-scope"]'));
-    const scopeSection = container.querySelector('[data-testid="options-section-scope"]');
-    expect(scopeSection).not.toBeNull();
-    expect(container.querySelectorAll('[data-testid="card-hide-promoted-ads"]')).toHaveLength(1);
-    expect(scopeSection?.textContent).toContain('自动本地折叠 X 推广广告（$0 成本）');
-    expect(scopeSection?.textContent).toContain('已关注好友的转推（RT）将按原帖作者独立判定');
-
-    const adToggle = container.querySelector(
-      '[data-testid="toggle-hide-promoted-ads"]',
-    ) as HTMLButtonElement;
-    expect(adToggle.getAttribute('aria-checked')).toBe('true');
-    await clickEl(adToggle);
-    expect(
-      ctrl.sentMessages.some(
-        (m) => m.type === 'UPDATE_SETTINGS' && m.patch.filter?.scope?.hidePromotedAds === false,
-      ),
-    ).toBe(true);
-    expect(settings.filter.scope.hidePromotedAds).toBe(false);
-
-    // Navigate to Safety section and reset circuit breaker
-    await clickEl(container.querySelector('[data-testid="options-nav-safety"]'));
-    expect(container.querySelector('[data-testid="options-section-safety"]')).not.toBeNull();
-    const resetBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+    // Advanced Safety <details> drawer starts closed; opening reveals SafetyEscalationSection
+    const safetyDrawer = container.querySelector(
+      '[data-testid="drawer-advanced-safety"]',
+    ) as HTMLDetailsElement;
+    expect(safetyDrawer.open).toBe(false);
+    safetyDrawer.open = true;
+    const resetBtn = Array.from(safetyDrawer.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('重置状态'),
     );
     await clickEl(resetBtn ?? null);

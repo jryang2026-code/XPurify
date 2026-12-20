@@ -126,7 +126,10 @@ describe('XPurifyContentController (ISOLATED world)', () => {
     const article = cell.querySelector<HTMLElement>('article[data-testid="tweet"]')!;
     expect(cell.style.display).not.toBe('none');
     expect(article.classList.contains('xp-article-collapsed')).toBe(true);
-    expect(cell.querySelector('[data-xp-role="pill-bar"]')?.textContent).toContain('博眼球 / 标题党 89%');
+    const pill = cell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]')!;
+    expect(pill.classList.contains('xp-pill-calm')).toBe(true);
+    expect(pill.textContent).toContain('已折叠 · 标题党');
+    expect(pill.title).toContain('博眼球 / 标题党 89%');
 
     // Simulate MAIN-world HTTP 429 alert -> forwarded to background as REPORT_X_HTTP_ALERT
     window.dispatchEvent(
@@ -429,7 +432,10 @@ describe('XPurifyContentController (ISOLATED world)', () => {
     // Wait for automatic re-evaluation debounce + mock round-trip
     await new Promise((r) => setTimeout(r, 240));
     expect(article.classList.contains('xp-article-collapsed')).toBe(true);
-    expect(cell.querySelector('[data-xp-role="pill-bar"]')?.textContent).toContain('引流诱饵 93%');
+    const pill = cell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]')!;
+    expect(pill.classList.contains('xp-pill-calm')).toBe(true);
+    expect(pill.textContent).toContain('已折叠 · 引流诱饵');
+    expect(pill.title).toContain('引流诱饵 93%');
   });
 
   it('auto-collapses Promoted Ads at $0 cost (zero EVALUATE_TWEETS calls) and wires 1-click 开启净化 on followed accounts', async () => {
@@ -521,8 +527,10 @@ describe('XPurifyContentController (ISOLATED world)', () => {
     const adCell = document.getElementById('ad-home-cell')!;
     const adArticle = adCell.querySelector<HTMLElement>('article')!;
     expect(adArticle.classList.contains('xp-article-collapsed')).toBe(true);
-    const adPill = adCell.querySelector('[data-xp-role="pill-bar"]')!;
-    expect(adPill.textContent).toContain('推广广告');
+    const adPill = adCell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]')!;
+    expect(adPill.classList.contains('xp-pill-calm-ad')).toBe(true);
+    expect(adPill.textContent).toContain('已折叠广告 · @ExampleSponsor');
+    expect(adPill.title).toContain('推广广告');
     expect(adPill.querySelector('[data-xp-action="stage-block"]')).toBeNull();
 
     const evaluatedIds = sentMessages

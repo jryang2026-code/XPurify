@@ -52,6 +52,25 @@ describe('PopupApp', () => {
       '$0.0054',
     );
 
+    // Quick 3-level intensity segmented control defaults to balanced -> switching to strict works
+    const balancedBtn = container.querySelector(
+      '[data-testid="popup-intensity-balanced"]',
+    ) as HTMLButtonElement;
+    const strictBtn = container.querySelector(
+      '[data-testid="popup-intensity-strict"]',
+    ) as HTMLButtonElement;
+    expect(balancedBtn.getAttribute('aria-pressed')).toBe('true');
+    await clickEl(strictBtn);
+    expect(
+      ctrl.sentMessages.some(
+        (m) =>
+          m.type === 'UPDATE_SETTINGS' &&
+          m.patch.filter?.intensityPreset === 'strict' &&
+          m.patch.filter?.dimensions?.clickbait_hype?.threshold === 0.56,
+      ),
+    ).toBe(true);
+    expect(strictBtn.getAttribute('aria-pressed')).toBe('true');
+
     // Master toggle
     await clickEl(container.querySelector('[data-testid="popup-master-toggle"]'));
     expect(

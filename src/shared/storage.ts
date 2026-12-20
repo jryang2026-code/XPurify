@@ -4,6 +4,8 @@ import {
   DEFAULT_CIRCUIT_BREAKER_STATE,
   DEFAULT_SETTINGS,
   DIMENSION_METADATA,
+  INTENSITY_PRESET_CONFIGS,
+  NEGATIVE_DIMENSION_IDS,
   SAFETY_LIMIT_BOUNDS,
   SETTINGS_SCHEMA_VERSION,
   XP_STORAGE_KEYS,
@@ -21,6 +23,8 @@ import type {
   DimensionConfig,
   ExtensionSettings,
   FactCheckModelId,
+  FilterIntensityPreset,
+  FilterSettings,
   HiddenDisplayMode,
   ImageResolutionMode,
   NativeActionPreference,
@@ -90,6 +94,11 @@ function asEnum<T extends string>(value: unknown, allowed: readonly T[], fallbac
 }
 
 const VALID_DISPLAY_MODES: readonly HiddenDisplayMode[] = ['slim_pill', 'blur_tag', 'full_hide'];
+const PRESET_ORDER: readonly Exclude<FilterIntensityPreset, 'custom'>[] = [
+  'gentle',
+  'balanced',
+  'strict',
+];
 const VALID_API_TIERS: readonly ApiTierMode[] = ['paid', 'free'];
 const VALID_DECISION_MODELS: readonly DecisionModelId[] = [
   'gemini-decision-2',
@@ -165,6 +174,55 @@ function sanitizeCustomRules(raw: unknown): CustomRule[] {
   }
 
   return rules;
+}
+
+/**
+ * Builds a partial settings patch applying one of the 3 built-in intensity presets
+ * (`gentle` | `balanced` | `strict`) without touching user API keys, whitelist,
+ * custom rules, or per-dimension enabled/action overrides.
+ */
+export function buildIntensityPresetPatch(
+  preset: Exclude<FilterIntensityPreset, 'custom'>,
+): DeepPartial<ExtensionSettings> {
+  const cfg = INTENSITY_PRESET_CONFIGS[preset];
+  return {
+    filter: {
+      intensityPreset: preset,
+      calmPillStyle: cfg.calmPillStyle,
+      builderProtectionThreshold: cfg.builderProtectionThreshold,
+      dimensions: {
+        clickbait_hype: { threshold: cfg.thresholds.clickbait_hype },
+        implausible_tech: { threshold: cfg.thresholds.implausible_tech },
+        rehashed_old_tech: { threshold: cfg.thresholds.rehashed_old_tech },
+        engagement_bait: { threshold: cfg.thresholds.engagement_bait },
+        toxic_shill_slop: { threshold: cfg.thresholds.toxic_shill_slop },
+        ai_reply_bot: { threshold: cfg.thresholds.ai_reply_bot },
+        genuine_builder: { threshold: cfg.builderProtectionThreshold },
+      },
+    },
+  };
+}
+
+/**
+ * Infers which built-in intensity preset matches the current thresholds,
+ * or returns `'custom'` when any threshold differs from all 3 presets.
+ */
+export function detectIntensityPreset(
+  filter: Pick<FilterSettings, 'dimensions' | 'builderProtectionThreshold'>,
+): FilterIntensityPreset {
+  for (const presetId of PRESET_ORDER) {
+    const cfg = INTENSITY_PRESET_CONFIGS[presetId];
+    if (Math.abs(filter.builderProtectionThreshold - cfg.builderProtectionThreshold) >= 1e-6) {
+      continue;
+    }
+    const allNegMatch = NEGATIVE_DIMENSION_IDS.every(
+      (id) => Math.abs(filter.dimensions[id].threshold - cfg.thresholds[id]) < 1e-6,
+    );
+    if (allNegMatch) {
+      return presetId;
+    }
+  }
+  return 'custom';
 }
 
 export function sanitizeSettings(raw: unknown): ExtensionSettings {
@@ -243,6 +301,15 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
   dimensions.genuine_builder.enabled = builderProtectionEnabled;
   dimensions.genuine_builder.threshold = builderProtectionThreshold;
 
+  const detectedPreset = detectIntensityPreset({
+    dimensions,
+    builderProtectionThreshold,
+  });
+  const calmPillStyle = asBool(
+    rawFilter.calmPillStyle,
+    DEFAULT_SETTINGS.filter.calmPillStyle,
+  );
+
   const minDelaySec = clampInt(
     rawSafety.minDelaySec,
     SAFETY_LIMIT_BOUNDS.MIN_DELAY_SEC_FLOOR,
@@ -311,6 +378,8 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
         VALID_DISPLAY_MODES,
         DEFAULT_SETTINGS.filter.displayMode,
       ),
+      intensityPreset: detectedPreset,
+      calmPillStyle,
       dimensions,
       customRules: sanitizeCustomRules(rawFilter.customRules),
       builderProtectionEnabled,
@@ -390,6 +459,10 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
       allowOffscreenHelperTab: asBool(
         rawSafety.allowOffscreenHelperTab,
         DEFAULT_SETTINGS.safety.allowOffscreenHelperTab,
+      ),
+      showBadgeCount: asBool(
+        rawSafety.showBadgeCount,
+        DEFAULT_SETTINGS.safety.showBadgeCount,
       ),
     },
   };

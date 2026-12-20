@@ -10,7 +10,9 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { isCircuitBreakerActive } from '@shared/storage';
+import { INTENSITY_PRESET_CONFIGS } from '@shared/constants';
+import { buildIntensityPresetPatch, isCircuitBreakerActive } from '@shared/storage';
+import type { FilterIntensityPreset } from '@shared/types';
 import {
   ApiKeyMissingBanner,
   BrandMark,
@@ -230,6 +232,53 @@ export function PopupApp() {
                 <div className="xp-tabular mt-0.5 text-[10px] text-slate-400">
                   {snapshot.todayStats.stage1Calls} 次判定
                 </div>
+              </div>
+            </section>
+
+            {/* Quick 3-Level Intensity Segmented Control */}
+            <section
+              className="rounded-xl border border-slate-800/90 bg-[#11161D] p-2.5"
+              data-testid="popup-intensity-bar"
+              aria-label="净化强度档位"
+            >
+              <div className="mb-1.5 flex items-center justify-between px-0.5 text-[11px]">
+                <span className="font-medium text-slate-300">净化强度</span>
+                {settings.filter.intensityPreset === 'custom' ? (
+                  <span
+                    data-testid="popup-intensity-custom"
+                    className="rounded-full border border-amber-500/35 bg-amber-500/15 px-1.5 py-0 text-[10px] font-medium text-amber-200"
+                  >
+                    自定义
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-slate-500">
+                    {INTENSITY_PRESET_CONFIGS[settings.filter.intensityPreset].labelZh}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#0B0F14] p-1">
+                {(['gentle', 'balanced', 'strict'] as const).map(
+                  (presetId: Exclude<FilterIntensityPreset, 'custom'>) => {
+                    const cfg = INTENSITY_PRESET_CONFIGS[presetId];
+                    const selected = settings.filter.intensityPreset === presetId;
+                    return (
+                      <button
+                        key={presetId}
+                        type="button"
+                        data-testid={`popup-intensity-${presetId}`}
+                        aria-pressed={selected}
+                        onClick={() => void updateSettings(buildIntensityPresetPatch(presetId))}
+                        className={`cursor-pointer rounded-md py-1 text-[11px] font-medium transition ${
+                          selected
+                            ? 'bg-[#1D9BF0]/22 text-sky-200 ring-1 ring-[#1D9BF0]/45'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {cfg.shortLabelZh}
+                      </button>
+                    );
+                  },
+                )}
               </div>
             </section>
 

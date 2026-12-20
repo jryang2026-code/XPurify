@@ -140,6 +140,20 @@ function formatReasonLabel(evaluation: TweetEvaluationResult): string {
   return base;
 }
 
+function getShortReasonLabel(evaluation: TweetEvaluationResult): string {
+  if (evaluation.source === 'promoted_ad') {
+    return '推广广告';
+  }
+  if (evaluation.source === 'local_mute') {
+    return evaluation.primaryReason || '本地屏蔽';
+  }
+  const dimId = evaluation.primaryDimensionId;
+  if (dimId && dimId in DIMENSION_METADATA) {
+    return DIMENSION_METADATA[dimId as BuiltInDimensionId].shortLabelZh;
+  }
+  return evaluation.primaryReason || '低质/噪音内容';
+}
+
 function sanitizeHttpUrl(rawUrl: string): string | null {
   try {
     const parsed = new URL(rawUrl);
@@ -316,6 +330,8 @@ export interface RenderTweetCellOptions {
   evaluation?: TweetEvaluationResult;
   displayMode: HiddenDisplayMode;
   expanded: boolean;
+  /** v0.4 Calm Focus low-salience grayscale pill mode (default true) */
+  calmPillStyle?: boolean;
   isAutoProtectedFollowing?: boolean;
   stagedHandles?: ReadonlySet<string>;
   factCheckState?: FactCheckCardState;
@@ -334,6 +350,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
     evaluation,
     displayMode,
     expanded,
+    calmPillStyle = true,
     isAutoProtectedFollowing = false,
     stagedHandles,
     factCheckState,
@@ -385,6 +402,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
         evaluation,
         displayMode,
         expanded,
+        calmPillStyle,
         isStaged,
         callbacks,
       );
@@ -419,39 +437,75 @@ function buildCollapsedPillBar(
   evaluation: TweetEvaluationResult,
   displayMode: HiddenDisplayMode,
   expanded: boolean,
+  calmPillStyle: boolean,
   isStaged: boolean,
   callbacks: TweetUiCallbacks,
 ): HTMLElement {
+  const isPromotedAd = evaluation.source === 'promoted_ad';
+  const isCalm = calmPillStyle !== false && !expanded;
+  const fullReason = formatReasonLabel(evaluation);
+
   const bar = doc.createElement('div');
   bar.setAttribute(XP_UI_ATTR, 'true');
   bar.dataset.xpRole = 'pill-bar';
-  bar.className = `xp-pill-bar xp-mode-${displayMode}${expanded ? ' xp-is-expanded' : ''}`;
+  const classes = [`xp-pill-bar`, `xp-mode-${displayMode}`];
+  if (expanded) classes.push('xp-is-expanded');
+  if (isCalm) {
+    classes.push('xp-pill-calm');
+    if (isPromotedAd) classes.push('xp-pill-calm-ad');
+  }
+  bar.className = classes.join(' ');
 
-  // Left section: Shield + Reason Badge + @handle
+  // Preserve full diagnostic reason + probability in hover tooltip even in Calm mode
+  bar.title = isPromotedAd
+    ? `XPurify 已本地折叠推广广告（$0 成本）· @${tweet.author.handle}`
+    : `XPurify 已折叠：${fullReason}${evaluation.escalatedAuthor ? '（累犯已升格）' : ''} · @${tweet.author.handle}`;
+
+  // Left section: Shield + Reason Label + @handle
   const left = doc.createElement('div');
   left.className = 'xp-pill-left';
 
   const shieldWrap = doc.createElement('span');
-  shieldWrap.className = `xp-shield-icon xp-tone-${getBadgeTone(evaluation)}`;
+  shieldWrap.className = isCalm
+    ? 'xp-shield-icon'
+    : `xp-shield-icon xp-tone-${getBadgeTone(evaluation)}`;
   shieldWrap.appendChild(createShieldSvg(doc));
   left.appendChild(shieldWrap);
 
-  const badge = doc.createElement('span');
-  badge.className = `xp-reason-badge xp-tone-${getBadgeTone(evaluation)}`;
-  badge.textContent = formatReasonLabel(evaluation);
-  left.appendChild(badge);
+  if (isCalm && isPromotedAd) {
+    const adLabel = doc.createElement('span');
+    adLabel.className = 'xp-reason-badge';
+    adLabel.textContent = `已折叠广告 · @${tweet.author.handle}`;
+    left.appendChild(adLabel);
+  } else if (isCalm) {
+    const calmLabel = doc.createElement('span');
+    calmLabel.className = 'xp-reason-badge';
+    calmLabel.textContent = `已折叠 · ${getShortReasonLabel(evaluation)}`;
+    left.appendChild(calmLabel);
 
-  const handleEl = doc.createElement('span');
-  handleEl.className = 'xp-pill-handle';
-  handleEl.textContent = `@${tweet.author.handle}`;
-  handleEl.title = `${tweet.author.displayName} (@${tweet.author.handle})`;
-  left.appendChild(handleEl);
+    const handleEl = doc.createElement('span');
+    handleEl.className = 'xp-pill-handle';
+    handleEl.textContent = `@${tweet.author.handle}`;
+    handleEl.title = `${tweet.author.displayName} (@${tweet.author.handle})`;
+    left.appendChild(handleEl);
+  } else {
+    const badge = doc.createElement('span');
+    badge.className = `xp-reason-badge xp-tone-${getBadgeTone(evaluation)}`;
+    badge.textContent = fullReason;
+    left.appendChild(badge);
 
-  if (evaluation.escalatedAuthor) {
-    const escBadge = doc.createElement('span');
-    escBadge.className = 'xp-mini-tag xp-tone-rose';
-    escBadge.textContent = '累犯已升格';
-    left.appendChild(escBadge);
+    const handleEl = doc.createElement('span');
+    handleEl.className = 'xp-pill-handle';
+    handleEl.textContent = `@${tweet.author.handle}`;
+    handleEl.title = `${tweet.author.displayName} (@${tweet.author.handle})`;
+    left.appendChild(handleEl);
+
+    if (evaluation.escalatedAuthor) {
+      const escBadge = doc.createElement('span');
+      escBadge.className = 'xp-mini-tag xp-tone-rose';
+      escBadge.textContent = '累犯已升格';
+      left.appendChild(escBadge);
+    }
   }
 
   bar.appendChild(left);

@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   GEMINI_API_CONFIG,
+  INTENSITY_PRESET_CONFIGS,
   SETTINGS_SCHEMA_VERSION,
   XP_STORAGE_KEYS,
   addHandleToList,
   appendAuditEntry,
+  buildIntensityPresetPatch,
   clearAllData,
+  detectIntensityPreset,
   exportSettingsJson,
   getActionWindowCounts,
   getAuthorReputation,
@@ -244,9 +247,12 @@ describe('shared/storage', () => {
 
     const initial = await getSettings();
     expect(initial.schemaVersion).toBe(SETTINGS_SCHEMA_VERSION);
-    expect(initial.schemaVersion).toBe(4);
+    expect(initial.schemaVersion).toBe(5);
     expect(initial.api.decisionModel).toBe('gemini-decision-2');
     expect(initial.api.factCheckModel).toBe('gemini-helium');
+    expect(initial.filter.intensityPreset).toBe('balanced');
+    expect(initial.filter.calmPillStyle).toBe(true);
+    expect(initial.safety.showBadgeCount).toBe(false);
     expect(GEMINI_API_CONFIG.DECISION_MODEL).toBe('gemini-decision-2');
     expect(GEMINI_API_CONFIG.DECISION_MODELS['gemini-decision-2'].latencyHint).toBe('120–170ms');
     expect(GEMINI_API_CONFIG.DECISION_MODELS['gemini-decision-1'].id).toBe('gemini-decision-1');
@@ -328,9 +334,12 @@ describe('shared/storage', () => {
     setMock.mockClear();
 
     const migrated = await getSettings();
-    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.schemaVersion).toBe(5);
     expect(migrated.api.decisionModel).toBe('gemini-decision-2');
     expect(migrated.api.factCheckModel).toBe('gemini-helium');
+    expect(migrated.filter.intensityPreset).toBe('custom');
+    expect(migrated.filter.calmPillStyle).toBe(true);
+    expect(migrated.safety.showBadgeCount).toBe(false);
     expect(migrated.api.geminiApiKey).toBe('test-gemini-v2-key');
     expect(migrated.api.imageResolution).toBe('medium');
     // v2 customized thresholds MUST remain intact (never re-run v1->v2 rewrite!)
@@ -341,7 +350,7 @@ describe('shared/storage', () => {
     expect(migrated.filter.customRules).toHaveLength(1);
     expect(setMock).toHaveBeenCalledTimes(1);
 
-    // Subsequent read sees schemaVersion === 4 and does not write again
+    // Subsequent read sees schemaVersion === 5 and does not write again
     setMock.mockClear();
     await getSettings();
     expect(setMock).not.toHaveBeenCalled();
@@ -390,18 +399,125 @@ describe('shared/storage', () => {
     setMock.mockClear();
 
     const migrated = await getSettings();
-    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.schemaVersion).toBe(5);
     expect(migrated.api.factCheckModel).toBe('gemini-helium');
     expect(migrated.api.decisionModel).toBe('gemini-decision-1');
     expect(migrated.api.geminiApiKey).toBe('test-gemini-v3-key');
     expect(migrated.filter.dimensions.clickbait_hype.threshold).toBe(0.77);
+    expect(migrated.filter.intensityPreset).toBe('custom');
+    expect(migrated.filter.calmPillStyle).toBe(true);
+    expect(migrated.safety.showBadgeCount).toBe(false);
     expect(migrated.filter.whitelistHandles).toEqual(['bob_eng']);
     expect(setMock).toHaveBeenCalledTimes(1);
 
-    // Subsequent read sees schemaVersion === 4 and does not write again
+    // Subsequent read sees schemaVersion === 5 and does not write again
     setMock.mockClear();
     await getSettings();
     expect(setMock).not.toHaveBeenCalled();
+  });
+
+  it('applies 3-level intensity presets, detects custom drift, and migrates v4 to v5 cleanly', async () => {
+    expect(detectIntensityPreset(DEFAULT_SETTINGS.filter)).toBe('balanced');
+    expect(INTENSITY_PRESET_CONFIGS.gentle.thresholds.ai_reply_bot).toBe(0.90);
+    expect(INTENSITY_PRESET_CONFIGS.strict.thresholds.ai_reply_bot).toBe(0.78);
+
+    // Preserve user key, custom rule, and dimension enabled/action overrides when applying presets
+    await updateSettings({
+      api: { geminiApiKey: 'test-gemini-v5-key' },
+      filter: {
+        whitelistHandles: ['alice_dev'],
+        dimensions: {
+          toxic_shill_slop: { enabled: false, action: 'stage_block' },
+        },
+      },
+    });
+
+    const strictSettings = await updateSettings(buildIntensityPresetPatch('strict'));
+    expect(strictSettings.filter.intensityPreset).toBe('strict');
+    expect(strictSettings.filter.calmPillStyle).toBe(true);
+    expect(strictSettings.filter.dimensions.clickbait_hype.threshold).toBe(0.56);
+    expect(strictSettings.filter.dimensions.implausible_tech.threshold).toBe(0.60);
+    expect(strictSettings.filter.dimensions.rehashed_old_tech.threshold).toBe(0.56);
+    expect(strictSettings.filter.dimensions.engagement_bait.threshold).toBe(0.56);
+    expect(strictSettings.filter.dimensions.toxic_shill_slop.threshold).toBe(0.60);
+    expect(strictSettings.filter.dimensions.ai_reply_bot.threshold).toBe(0.78);
+    expect(strictSettings.filter.builderProtectionThreshold).toBe(0.72);
+    expect(strictSettings.filter.dimensions.genuine_builder.threshold).toBe(0.72);
+    // Preserved user preferences
+    expect(strictSettings.api.geminiApiKey).toBe('test-gemini-v5-key');
+    expect(strictSettings.filter.whitelistHandles).toEqual(['alice_dev']);
+    expect(strictSettings.filter.dimensions.toxic_shill_slop.enabled).toBe(false);
+    expect(strictSettings.filter.dimensions.toxic_shill_slop.action).toBe('stage_block');
+    expect(detectIntensityPreset(strictSettings.filter)).toBe('strict');
+
+    // Applying gentle preset updates thresholds and switches to 'gentle'
+    const gentleSettings = await updateSettings(buildIntensityPresetPatch('gentle'));
+    expect(gentleSettings.filter.intensityPreset).toBe('gentle');
+    expect(gentleSettings.filter.dimensions.clickbait_hype.threshold).toBe(0.78);
+    expect(gentleSettings.filter.builderProtectionThreshold).toBe(0.58);
+    expect(detectIntensityPreset(gentleSettings.filter)).toBe('gentle');
+
+    // Tweaking a single threshold automatically transitions intensityPreset to 'custom'
+    const drifted = await updateSettings({
+      filter: {
+        calmPillStyle: false,
+        dimensions: { clickbait_hype: { threshold: 0.73 } },
+      },
+      safety: { showBadgeCount: true },
+    });
+    expect(drifted.filter.intensityPreset).toBe('custom');
+    expect(drifted.filter.calmPillStyle).toBe(false);
+    expect(drifted.safety.showBadgeCount).toBe(true);
+    expect(detectIntensityPreset(drifted.filter)).toBe('custom');
+
+    // v4 -> v5 migration: untouched balanced defaults infer 'balanced', calmPillStyle=true, showBadgeCount=false
+    const v4Untouched = {
+      schemaVersion: 4,
+      enabled: true,
+      api: { geminiApiKey: 'test-gemini-v4-key', factCheckModel: 'gemini-helium' },
+      filter: {
+        displayMode: 'slim_pill',
+        dimensions: DEFAULT_SETTINGS.filter.dimensions,
+        builderProtectionEnabled: true,
+        builderProtectionThreshold: 0.65,
+        whitelistHandles: ['@Alice_Dev'],
+      },
+      safety: { defaultQueueAction: 'block', dailyBlockLimit: 25 },
+    };
+    await chrome.storage.local.set({ [XP_STORAGE_KEYS.SETTINGS]: v4Untouched });
+    const setMock = vi.mocked(chrome.storage.local.set);
+    setMock.mockClear();
+
+    const migratedBalanced = await getSettings();
+    expect(migratedBalanced.schemaVersion).toBe(5);
+    expect(migratedBalanced.filter.intensityPreset).toBe('balanced');
+    expect(migratedBalanced.filter.calmPillStyle).toBe(true);
+    expect(migratedBalanced.safety.showBadgeCount).toBe(false);
+    expect(migratedBalanced.api.geminiApiKey).toBe('test-gemini-v4-key');
+    expect(migratedBalanced.filter.whitelistHandles).toEqual(['alice_dev']);
+    expect(setMock).toHaveBeenCalledTimes(1);
+
+    // v4 -> v5 migration: customized thresholds infer 'custom' without overwriting user values
+    const v4Custom = {
+      ...v4Untouched,
+      filter: {
+        ...v4Untouched.filter,
+        dimensions: {
+          ...DEFAULT_SETTINGS.filter.dimensions,
+          clickbait_hype: { id: 'clickbait_hype', enabled: true, threshold: 0.71, action: 'collapse' },
+        },
+      },
+    };
+    await chrome.storage.local.set({ [XP_STORAGE_KEYS.SETTINGS]: v4Custom });
+    setMock.mockClear();
+
+    const migratedCustom = await getSettings();
+    expect(migratedCustom.schemaVersion).toBe(5);
+    expect(migratedCustom.filter.intensityPreset).toBe('custom');
+    expect(migratedCustom.filter.dimensions.clickbait_hype.threshold).toBe(0.71);
+    expect(migratedCustom.filter.calmPillStyle).toBe(true);
+    expect(migratedCustom.safety.showBadgeCount).toBe(false);
+    expect(setMock).toHaveBeenCalledTimes(1);
   });
 
   it('migrates untouched v1 defaults to v2 calibrated thresholds while preserving user overrides', async () => {
@@ -437,9 +553,12 @@ describe('shared/storage', () => {
     setMock.mockClear();
 
     const migrated = await getSettings();
-    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.schemaVersion).toBe(5);
     expect(migrated.api.decisionModel).toBe('gemini-decision-2');
     expect(migrated.api.factCheckModel).toBe('gemini-helium');
+    expect(migrated.filter.intensityPreset).toBe('balanced');
+    expect(migrated.filter.calmPillStyle).toBe(true);
+    expect(migrated.safety.showBadgeCount).toBe(false);
     expect(migrated.api.geminiApiKey).toBe('test-gemini-v1-key');
     expect(migrated.filter.scope.hidePromotedAds).toBe(true);
     expect(migrated.filter.dimensions.clickbait_hype.threshold).toBe(0.65);

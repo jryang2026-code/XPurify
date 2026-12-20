@@ -173,6 +173,18 @@ export interface CustomRule {
 
 export type HiddenDisplayMode = 'slim_pill' | 'blur_tag' | 'full_hide';
 
+export type FilterIntensityPreset = 'gentle' | 'balanced' | 'strict' | 'custom';
+
+export interface IntensityPresetConfig {
+  id: Exclude<FilterIntensityPreset, 'custom'>;
+  labelZh: string;
+  shortLabelZh: string;
+  descriptionZh: string;
+  thresholds: Record<NegativeDimensionId, number>;
+  builderProtectionThreshold: number;
+  calmPillStyle: boolean;
+}
+
 export type ApiTierMode = 'paid' | 'free';
 
 export type ImageResolutionMode = 'off' | 'low' | 'medium';
@@ -205,6 +217,9 @@ export interface EscalationSettings {
 
 export interface FilterSettings {
   displayMode: HiddenDisplayMode;
+  intensityPreset: FilterIntensityPreset;
+  /** Low-salience calm grayscale pill styling (hover reveals action buttons; default true) */
+  calmPillStyle: boolean;
   dimensions: Record<BuiltInDimensionId, DimensionConfig>;
   customRules: CustomRule[];
   builderProtectionEnabled: boolean;
@@ -233,6 +248,8 @@ export interface SafetyConfig {
   circuitBreakerCooldownHours: number;
   /** Allow opening a temporary background profile tab when target tweet is not visible in DOM */
   allowOffscreenHelperTab: boolean;
+  /** Show pending staging queue count on toolbar icon badge (default false for calm focus; circuit breaker '!' still shows) */
+  showBadgeCount: boolean;
 }
 
 export interface ApiSettings {

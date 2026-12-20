@@ -119,6 +119,10 @@ describe('ui-renderer & virtualizer safety', () => {
     // v0.2 zero-overlap layout invariants (clears header, Grok/···, Views counter, AND video controls)
     expect(css).toMatch(/\.xp-hover-bar\s*\{[^}]*top:\s*34px;[^}]*right:\s*12px;[^}]*bottom:\s*auto;/s);
     expect(css).toMatch(/\.xp-builder-badge\s*\{[^}]*position:\s*relative;[^}]*width:\s*fit-content;[^}]*margin:\s*-2px 12px 8px 64px;/s);
+    // v0.4 Calm Focus low-salience pill CSS invariants (hover-revealed actions, muted grayscale)
+    expect(css).toMatch(/\.xp-pill-bar\.xp-pill-calm\s*\{[^}]*opacity:\s*0\.62;/s);
+    expect(css).toMatch(/\.xp-pill-bar\.xp-pill-calm \.xp-pill-actions\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none;/s);
+    expect(css).toMatch(/\.xp-pill-bar\.xp-pill-calm:hover \.xp-pill-actions/s);
   });
 
   it('uses ZERO .innerHTML across all src/content/*.ts files and renders safely under strict Trusted Types', () => {
@@ -216,8 +220,14 @@ describe('ui-renderer & virtualizer safety', () => {
 
     const pill = cell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]');
     expect(pill).not.toBeNull();
-    expect(pill?.textContent).toContain('反智/违背常识 91%');
+    // Default v0.4 Calm Focus mode: muted grayscale text without bright badge or inline percentage,
+    // while preserving full reason + probability in the hover tooltip.
+    expect(pill?.classList.contains('xp-pill-calm')).toBe(true);
+    expect(pill?.textContent).toContain('已折叠 · 反智吹牛');
+    expect(pill?.textContent).not.toContain('91%');
+    expect(pill?.title).toContain('反智/违背常识 91%');
     expect(pill?.textContent).toContain('@FakeTechHype');
+    expect(pill?.querySelector('.xp-tone-rose')).toBeNull();
 
     // Click [展开] -> invokes callback with expanded=true
     const expandBtn = pill?.querySelector<HTMLButtonElement>('[data-xp-action="toggle-expand"]');
@@ -225,7 +235,7 @@ describe('ui-renderer & virtualizer safety', () => {
     expandBtn?.click();
     expect(callbacks.onToggleExpand).toHaveBeenCalledWith('1234567890', true);
 
-    // Re-render expanded=true -> article is revealed and button flips to 收起
+    // Re-render expanded=true -> article is revealed, calm class removed, full vivid reason + % shown
     renderTweetCell({
       cell,
       article,
@@ -236,8 +246,28 @@ describe('ui-renderer & virtualizer safety', () => {
       callbacks,
     });
     expect(article.classList.contains('xp-article-collapsed')).toBe(false);
+    const expandedPill = cell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]');
+    expect(expandedPill?.classList.contains('xp-pill-calm')).toBe(false);
+    expect(expandedPill?.textContent).toContain('反智/违背常识 91%');
+    expect(expandedPill?.querySelector('.xp-tone-rose')).not.toBeNull();
     const collapseBtn = cell.querySelector<HTMLButtonElement>('[data-xp-action="toggle-expand"]');
     expect(collapseBtn?.textContent).toBe('收起');
+
+    // Re-render calmPillStyle=false (Vivid mode) -> shows full colored badge + % at rest
+    renderTweetCell({
+      cell,
+      article,
+      tweet,
+      evaluation,
+      displayMode: 'slim_pill',
+      expanded: false,
+      calmPillStyle: false,
+      callbacks,
+    });
+    const vividPill = cell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]');
+    expect(vividPill?.classList.contains('xp-pill-calm')).toBe(false);
+    expect(vividPill?.textContent).toContain('反智/违背常识 91%');
+    expect(vividPill?.querySelector('.xp-tone-rose')).not.toBeNull();
 
     // Click [信任], [拉黑], [核查]
     cell.querySelector<HTMLButtonElement>('[data-xp-action="trust"]')?.click();
@@ -379,7 +409,7 @@ describe('ui-renderer & virtualizer safety', () => {
     unprotectBtn?.click();
     expect(callbacks.onToggleFollowingOverride).toHaveBeenCalledWith(tweet, true);
 
-    // Verify Promoted Ad slim pill renders ONLY [展开] (NO Trust/Block/Fact-Check!)
+    // Verify Promoted Ad slim pill renders ultra-quiet Calm ad line + ONLY [展开] (NO Trust/Block/Fact-Check!)
     renderTweetCell({
       cell,
       article,
@@ -394,12 +424,36 @@ describe('ui-renderer & virtualizer safety', () => {
       expanded: false,
       callbacks,
     });
-    const adPill = cell.querySelector('[data-xp-role="pill-bar"]')!;
-    expect(adPill.textContent).toContain('推广广告');
+    const adPill = cell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]')!;
+    expect(adPill.classList.contains('xp-pill-calm')).toBe(true);
+    expect(adPill.classList.contains('xp-pill-calm-ad')).toBe(true);
+    expect(adPill.textContent).toContain('已折叠广告 · @FakeTechHype');
+    expect(adPill.title).toContain('推广广告');
     expect(adPill.querySelector('[data-xp-action="toggle-expand"]')).not.toBeNull();
     expect(adPill.querySelector('[data-xp-action="trust"]')).toBeNull();
     expect(adPill.querySelector('[data-xp-action="stage-block"]')).toBeNull();
     expect(adPill.querySelector('[data-xp-action="fact-check"]')).toBeNull();
+
+    // Vivid mode (calmPillStyle: false) for promoted ad shows explicit '推广广告' badge
+    renderTweetCell({
+      cell,
+      article,
+      tweet: makeSampleTweet({ tweetId: '999111', isPromoted: true }),
+      evaluation: makeFlaggedEvaluation({
+        tweetId: '999111',
+        source: 'promoted_ad',
+        primaryReason: '推广广告',
+        primaryProbability: undefined,
+      }),
+      displayMode: 'slim_pill',
+      expanded: false,
+      calmPillStyle: false,
+      callbacks,
+    });
+    const vividAdPill = cell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]')!;
+    expect(vividAdPill.classList.contains('xp-pill-calm')).toBe(false);
+    expect(vividAdPill.classList.contains('xp-pill-calm-ad')).toBe(false);
+    expect(vividAdPill.textContent).toContain('推广广告');
   });
 });
 

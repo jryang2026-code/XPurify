@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Compass,
   Database,
   KeyRound,
-  ShieldAlert,
-  SlidersHorizontal,
-  Wand2,
+  Sparkles,
 } from 'lucide-react';
 import {
   DEFAULT_CIRCUIT_BREAKER_STATE,
@@ -26,36 +23,24 @@ import {
 } from '@ui/shared/components';
 import { sendRuntimeMessage, subscribeBroadcastEvents } from '@ui/shared/runtime';
 import { ApiModelSection } from './ApiModelSection';
-import { CustomRulesSection } from './CustomRulesSection';
-import { DataMaintenanceSection } from './DataMaintenanceSection';
-import { DimensionsSection } from './DimensionsSection';
-import { SafetyEscalationSection } from './SafetyEscalationSection';
-import { ScopeDisplaySection } from './ScopeDisplaySection';
+import { ListsAndDataSection } from './ListsAndDataSection';
+import { StrategySection } from './StrategySection';
 
-export type OptionsSectionId =
-  | 'api'
-  | 'dimensions'
-  | 'custom_rules'
-  | 'scope'
-  | 'safety'
-  | 'data';
+export type OptionsSectionId = 'strategy' | 'api' | 'lists_data';
 
 const NAV_ITEMS: ReadonlyArray<{
   id: OptionsSectionId;
   label: string;
   desc: string;
-  icon: typeof KeyRound;
+  icon: typeof Sparkles;
 }> = [
-  { id: 'api', label: 'API 与模型', desc: 'BYOK Key · 审图 · 核查模型', icon: KeyRound },
-  { id: 'dimensions', label: '过滤维度与干货保护', desc: '6大维度阈值 · Builder 保护', icon: SlidersHorizontal },
-  { id: 'custom_rules', label: '自定义自然语言规则', desc: '零延迟 noul 规则与模板', icon: Wand2 },
-  { id: 'scope', label: '净化范围与显示', desc: '扫描页面 · 折叠模式 · 名单', icon: Compass },
-  { id: 'safety', label: '累犯升级与账号风控', desc: '累犯阈值 · 限流 · 熔断器', icon: ShieldAlert },
-  { id: 'data', label: '数据与维护', desc: '导入/导出 · 缓存清理', icon: Database },
+  { id: 'strategy', label: '净化策略', desc: '强度档位 · 静默灰阶 · 自定义规则', icon: Sparkles },
+  { id: 'api', label: 'API 与模型', desc: 'BYOK Key · 配额层 · 高级参数', icon: KeyRound },
+  { id: 'lists_data', label: '名单与数据', desc: '扫描范围 · 名单 · 导入/导出 · 风控', icon: Database },
 ];
 
 export function OptionsApp() {
-  const [activeSection, setActiveSection] = useState<OptionsSectionId>('api');
+  const [activeSection, setActiveSection] = useState<OptionsSectionId>('strategy');
   const [settings, setSettings] = useState<ExtensionSettings | null>(null);
   const [circuitBreaker, setCircuitBreaker] = useState<CircuitBreakerState>(
     DEFAULT_CIRCUIT_BREAKER_STATE,
@@ -178,14 +163,14 @@ export function OptionsApp() {
   return (
     <div className="min-h-screen bg-[#0B0F14] text-slate-100">
       <div className="mx-auto flex min-h-screen max-w-6xl flex-col md:flex-row">
-        {/* Left Sidebar */}
+        {/* Left Sidebar (Streamlined 3-Tab Progressive Disclosure) */}
         <aside className="w-full shrink-0 border-b border-slate-800/90 bg-[#0E131A] p-4 md:sticky md:top-0 md:h-screen md:w-68 md:border-r md:border-b-0">
-          <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-800/80">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-4">
             <div className="flex items-center gap-2.5">
               <BrandMark size={30} />
               <div>
                 <h1 className="text-sm font-semibold tracking-tight text-slate-50">XPurify</h1>
-                <p className="text-[11px] text-slate-400">设置与规则工作室</p>
+                <p className="text-[11px] text-slate-400">极简心流设置</p>
               </div>
             </div>
             {settings ? (
@@ -204,7 +189,7 @@ export function OptionsApp() {
             ) : null}
           </div>
 
-          <nav className="mt-4 space-y-1" aria-label="设置分类导航">
+          <nav className="mt-4 space-y-1.5" aria-label="设置分类导航">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = activeSection === item.id;
@@ -288,6 +273,14 @@ export function OptionsApp() {
               </div>
             ) : settings ? (
               <>
+                {activeSection === 'strategy' ? (
+                  <StrategySection
+                    settings={settings}
+                    onPatch={handlePatch}
+                    onNotify={notify}
+                  />
+                ) : null}
+
                 {activeSection === 'api' ? (
                   <ApiModelSection
                     settings={settings}
@@ -296,35 +289,13 @@ export function OptionsApp() {
                   />
                 ) : null}
 
-                {activeSection === 'dimensions' ? (
-                  <DimensionsSection settings={settings} onPatch={handlePatch} />
-                ) : null}
-
-                {activeSection === 'custom_rules' ? (
-                  <CustomRulesSection
-                    settings={settings}
-                    onPatch={handlePatch}
-                    onNotify={notify}
-                  />
-                ) : null}
-
-                {activeSection === 'scope' ? (
-                  <ScopeDisplaySection settings={settings} onPatch={handlePatch} />
-                ) : null}
-
-                {activeSection === 'safety' ? (
-                  <SafetyEscalationSection
+                {activeSection === 'lists_data' ? (
+                  <ListsAndDataSection
                     settings={settings}
                     circuitBreaker={circuitBreaker}
-                    onPatch={handlePatch}
-                    onResetCircuitBreaker={handleResetCircuitBreaker}
-                  />
-                ) : null}
-
-                {activeSection === 'data' ? (
-                  <DataMaintenanceSection
                     onSettingsReplaced={setSettings}
                     onPatch={handlePatch}
+                    onResetCircuitBreaker={handleResetCircuitBreaker}
                     onNotify={notify}
                   />
                 ) : null}

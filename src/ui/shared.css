@@ -90,3 +90,11 @@ input[type="range"].xp-slider:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* Clean disclosure summary without duplicate browser triangle */
+details.xp-drawer > summary {
+  list-style: none;
+}
+details.xp-drawer > summary::-webkit-details-marker {
+  display: none;
+}

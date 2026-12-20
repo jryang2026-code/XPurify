@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronRight,
   Cpu,
   Eye,
   EyeOff,
@@ -137,6 +138,12 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
 
   const decisionModels = Object.values(GEMINI_API_CONFIG.DECISION_MODELS);
   const factCheckModels = Object.values(GEMINI_API_CONFIG.FACT_CHECK_MODELS);
+  const imageResSummary =
+    settings.api.imageResolution === 'off'
+      ? '关闭审图'
+      : settings.api.imageResolution === 'medium'
+        ? '中清审图'
+        : '低清审图';
 
   return (
     <div className="space-y-4" data-testid="options-section-api">
@@ -240,53 +247,7 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
         </div>
       </SectionCard>
 
-      {/* Stage-1 Decision Model Selector */}
-      <SectionCard
-        title="一阶段判定模型（Decisions API）"
-        subtitle="用于实时信息流与回复区多维度并行打分，零输出 Token 消耗"
-        icon={<Cpu className="h-4 w-4 text-[#1D9BF0]" />}
-      >
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          {decisionModels.map((model) => {
-            const selected = settings.api.decisionModel === model.id;
-            return (
-              <button
-                key={model.id}
-                type="button"
-                data-testid={`btn-decision-model-${model.id}`}
-                aria-pressed={selected}
-                onClick={() =>
-                  void onPatch(
-                    { api: { decisionModel: model.id as DecisionModelId } },
-                    `一阶段判定模型已切换为 ${model.id}`,
-                  )
-                }
-                className={`cursor-pointer rounded-xl border p-3 text-left transition ${
-                  selected
-                    ? 'border-[#1D9BF0]/60 bg-[#1D9BF0]/10 ring-1 ring-[#1D9BF0]/30'
-                    : 'border-slate-800 bg-[#0B0F14]/70 hover:border-slate-700'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-100">{model.labelZh}</span>
-                  <span className="xp-tabular shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-                    {model.latencyHint}
-                  </span>
-                </div>
-                <div className="xp-tabular mt-1.5 text-[11px] text-emerald-300/90">
-                  ${model.inputUsdPer1M.toFixed(2)} / 1M 输入 tok · 0 输出
-                </div>
-                <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] text-slate-400">
-                  <span>{model.probabilityRange}</span>
-                  <code className="text-[10px] text-slate-500">{model.id}</code>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </SectionCard>
-
-      {/* Paid vs Free Tier */}
+      {/* Paid vs Free Tier (Always Visible) */}
       <SectionCard
         title="API 配额层级"
         subtitle="控制请求并发与费用估算策略"
@@ -319,135 +280,203 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
         </div>
       </SectionCard>
 
-      {/* Multimodal Image Vision Settings */}
-      <SectionCard
-        title="多模态审图配置"
-        subtitle="将推文配图与视频封面以低成本分辨率送入 Gemini Decisions API 联合判断"
-        icon={<ImageIcon className="h-4 w-4 text-emerald-400" />}
+      {/* Progressive Disclosure: Advanced Model & Vision Settings */}
+      <details
+        data-testid="drawer-advanced-api"
+        className="xp-drawer group rounded-xl border border-slate-800/90 bg-[#11161D]"
       >
-        <div className="space-y-3.5">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {imageModes.map((mode) => {
-              const selected = settings.api.imageResolution === mode.id;
-              return (
-                <button
-                  key={mode.id}
-                  type="button"
-                  onClick={() =>
-                    void onPatch({ api: { imageResolution: mode.id } }, `审图分辨率已设为：${mode.title}`)
-                  }
-                  className={`cursor-pointer rounded-xl border p-3 text-left transition ${
-                    selected
-                      ? 'border-emerald-500/60 bg-emerald-500/10 ring-1 ring-emerald-500/30'
-                      : 'border-slate-800 bg-[#0B0F14]/70 hover:border-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-semibold text-slate-100">{mode.title}</span>
-                  </div>
-                  <div className="xp-tabular mt-1 text-[11px] font-medium text-emerald-300">
-                    {mode.tokens}
-                  </div>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{mode.desc}</p>
-                </button>
-              );
-            })}
+        <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-xs font-semibold text-slate-200 select-none hover:text-slate-50">
+          <div className="flex items-center gap-2">
+            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 group-open:rotate-90" />
+            <span>高级模型与审图参数</span>
           </div>
+          <span className="xp-tabular truncate text-[11px] font-normal text-slate-400">
+            当前：{settings.api.decisionModel} · {imageResSummary} · {settings.api.factCheckModel}{' '}
+            核查
+          </span>
+        </summary>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800/80 bg-[#0B0F14]/70 px-3 py-2.5">
-            <div>
-              <div className="text-xs font-medium text-slate-200">每条推文最多分析图片数</div>
-              <div className="text-[11px] text-slate-400">
-                超出数量的图片将被跳过以控制 Token 支出（推荐 2 张）
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              {[1, 2, 3, 4].map((count) => {
-                const active = settings.api.maxImagesPerTweet === count;
+        <div className="space-y-4 border-t border-slate-800/80 p-3.5">
+          {/* Stage-1 Decision Model Selector */}
+          <SectionCard
+            title="一阶段判定模型（Decisions API）"
+            subtitle="用于实时信息流与回复区多维度并行打分，零输出 Token 消耗"
+            icon={<Cpu className="h-4 w-4 text-[#1D9BF0]" />}
+          >
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {decisionModels.map((model) => {
+                const selected = settings.api.decisionModel === model.id;
                 return (
                   <button
-                    key={count}
+                    key={model.id}
                     type="button"
-                    disabled={settings.api.imageResolution === 'off'}
+                    data-testid={`btn-decision-model-${model.id}`}
+                    aria-pressed={selected}
                     onClick={() =>
                       void onPatch(
-                        { api: { maxImagesPerTweet: count } },
-                        `单条推文最多审图 ${count} 张`,
+                        { api: { decisionModel: model.id as DecisionModelId } },
+                        `一阶段判定模型已切换为 ${model.id}`,
                       )
                     }
-                    className={`xp-tabular h-7 w-8 cursor-pointer rounded-md border text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-35 ${
-                      active
-                        ? 'border-[#1D9BF0]/60 bg-[#1D9BF0]/20 text-sky-200'
-                        : 'border-slate-700 bg-slate-800/70 text-slate-300 hover:border-slate-600'
+                    className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                      selected
+                        ? 'border-[#1D9BF0]/60 bg-[#1D9BF0]/10 ring-1 ring-[#1D9BF0]/30'
+                        : 'border-slate-800 bg-[#0B0F14]/70 hover:border-slate-700'
                     }`}
                   >
-                    {count}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-100">{model.labelZh}</span>
+                      <span className="xp-tabular shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                        {model.latencyHint}
+                      </span>
+                    </div>
+                    <div className="xp-tabular mt-1.5 text-[11px] text-emerald-300/90">
+                      ${model.inputUsdPer1M.toFixed(2)} / 1M 输入 tok · 0 输出
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] text-slate-400">
+                      <span>{model.probabilityRange}</span>
+                      <code className="text-[10px] text-slate-500">{model.id}</code>
+                    </div>
                   </button>
                 );
               })}
             </div>
-          </div>
-        </div>
-      </SectionCard>
+          </SectionCard>
 
-      {/* Stage-2 Fact-Check Model */}
-      <SectionCard
-        title="Stage-2 按需联网核查模型（Google Search Grounding）"
-        subtitle="仅在点击“联网核查”按钮时触发，不会对普通信息流自动计费"
-        icon={<Globe className="h-4 w-4 text-sky-400" />}
-      >
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {factCheckModels.map((model) => {
-              const selected = settings.api.factCheckModel === model.id;
-              return (
-                <button
-                  key={model.id}
-                  type="button"
-                  onClick={() =>
-                    void onPatch(
-                      { api: { factCheckModel: model.id as FactCheckModelId } },
-                      `联网核查模型已切换为 ${model.id}`,
-                    )
-                  }
-                  className={`cursor-pointer rounded-xl border p-3 text-left transition ${
-                    selected
-                      ? 'border-[#1D9BF0]/60 bg-[#1D9BF0]/10 ring-1 ring-[#1D9BF0]/30'
-                      : 'border-slate-800 bg-[#0B0F14]/70 hover:border-slate-700'
-                  }`}
-                >
-                  <div className="text-xs font-semibold text-slate-100">{model.labelZh}</div>
-                  <div className="xp-tabular mt-1.5 text-[11px] text-slate-400">
-                    输入 ${model.inputUsdPer1M}/1M · 输出 ${model.outputUsdPer1M}/1M · thinking:{' '}
-                    {model.thinkingLevel}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-800/80 bg-[#0B0F14]/70 px-3 py-2.5">
-            <div>
-              <div className="text-xs font-medium text-slate-200">
-                启用 <code className="text-sky-300">url_context</code> 穿透核查外链
+          {/* Multimodal Image Vision Settings */}
+          <SectionCard
+            title="多模态审图配置"
+            subtitle="将推文配图与视频封面以低成本分辨率送入 Gemini Decisions API 联合判断"
+            icon={<ImageIcon className="h-4 w-4 text-emerald-400" />}
+          >
+            <div className="space-y-3.5">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {imageModes.map((mode) => {
+                  const selected = settings.api.imageResolution === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() =>
+                        void onPatch(
+                          { api: { imageResolution: mode.id } },
+                          `审图分辨率已设为：${mode.title}`,
+                        )
+                      }
+                      className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                        selected
+                          ? 'border-emerald-500/60 bg-emerald-500/10 ring-1 ring-emerald-500/30'
+                          : 'border-slate-800 bg-[#0B0F14]/70 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-semibold text-slate-100">{mode.title}</span>
+                      </div>
+                      <div className="xp-tabular mt-1 text-[11px] font-medium text-emerald-300">
+                        {mode.tokens}
+                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{mode.desc}</p>
+                    </button>
+                  );
+                })}
               </div>
-              <div className="text-[11px] text-slate-400">
-                自动读取推文附带的 GitHub / arXiv / 博客链接，精准识别旧闻新炒与数据夸大
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800/80 bg-[#0B0F14]/70 px-3 py-2.5">
+                <div>
+                  <div className="text-xs font-medium text-slate-200">每条推文最多分析图片数</div>
+                  <div className="text-[11px] text-slate-400">
+                    超出数量的图片将被跳过以控制 Token 支出（推荐 2 张）
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {[1, 2, 3, 4].map((count) => {
+                    const active = settings.api.maxImagesPerTweet === count;
+                    return (
+                      <button
+                        key={count}
+                        type="button"
+                        disabled={settings.api.imageResolution === 'off'}
+                        onClick={() =>
+                          void onPatch(
+                            { api: { maxImagesPerTweet: count } },
+                            `单条推文最多审图 ${count} 张`,
+                          )
+                        }
+                        className={`xp-tabular h-7 w-8 cursor-pointer rounded-md border text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                          active
+                            ? 'border-[#1D9BF0]/60 bg-[#1D9BF0]/20 text-sky-200'
+                            : 'border-slate-700 bg-slate-800/70 text-slate-300 hover:border-slate-600'
+                        }`}
+                      >
+                        {count}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-            <ToggleSwitch
-              checked={settings.api.factCheckUseUrlContext}
-              label="启用 url_context"
-              onChange={(next) =>
-                void onPatch(
-                  { api: { factCheckUseUrlContext: next } },
-                  next ? '已开启 url_context 链接核查' : '已关闭 url_context',
-                )
-              }
-            />
-          </div>
+          </SectionCard>
+
+          {/* Stage-2 Fact-Check Model */}
+          <SectionCard
+            title="Stage-2 按需联网核查模型（Google Search Grounding）"
+            subtitle="仅在点击“联网核查”按钮时触发，不会对普通信息流自动计费"
+            icon={<Globe className="h-4 w-4 text-sky-400" />}
+          >
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {factCheckModels.map((model) => {
+                  const selected = settings.api.factCheckModel === model.id;
+                  return (
+                    <button
+                      key={model.id}
+                      type="button"
+                      onClick={() =>
+                        void onPatch(
+                          { api: { factCheckModel: model.id as FactCheckModelId } },
+                          `联网核查模型已切换为 ${model.id}`,
+                        )
+                      }
+                      className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                        selected
+                          ? 'border-[#1D9BF0]/60 bg-[#1D9BF0]/10 ring-1 ring-[#1D9BF0]/30'
+                          : 'border-slate-800 bg-[#0B0F14]/70 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold text-slate-100">{model.labelZh}</div>
+                      <div className="xp-tabular mt-1.5 text-[11px] text-slate-400">
+                        输入 ${model.inputUsdPer1M}/1M · 输出 ${model.outputUsdPer1M}/1M · thinking:{' '}
+                        {model.thinkingLevel}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-800/80 bg-[#0B0F14]/70 px-3 py-2.5">
+                <div>
+                  <div className="text-xs font-medium text-slate-200">
+                    启用 <code className="text-sky-300">url_context</code> 穿透核查外链
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    自动读取推文附带的 GitHub / arXiv / 博客链接，精准识别旧闻新炒与数据夸大
+                  </div>
+                </div>
+                <ToggleSwitch
+                  checked={settings.api.factCheckUseUrlContext}
+                  label="启用 url_context"
+                  onChange={(next) =>
+                    void onPatch(
+                      { api: { factCheckUseUrlContext: next } },
+                      next ? '已开启 url_context 链接核查' : '已关闭 url_context',
+                    )
+                  }
+                />
+              </div>
+            </div>
+          </SectionCard>
         </div>
-      </SectionCard>
+      </details>
     </div>
   );
 }

@@ -728,6 +728,7 @@ export class XPurifyContentController {
         evaluation: adEval,
         displayMode: this.settings.filter.displayMode,
         expanded,
+        calmPillStyle: this.settings.filter.calmPillStyle,
         callbacks: this.createUiCallbacks(),
       });
       return;
@@ -749,6 +750,7 @@ export class XPurifyContentController {
       evaluation,
       displayMode: this.settings.filter.displayMode,
       expanded,
+      calmPillStyle: this.settings.filter.calmPillStyle,
       isAutoProtectedFollowing,
       stagedHandles: this.stagedHandles,
       factCheckState,

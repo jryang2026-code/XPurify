@@ -189,37 +189,6 @@ export function ScopeDisplaySection({ settings, onPatch }: ScopeDisplaySectionPr
             </div>
           ))}
         </div>
-
-        {/* Zero-cost Local Promoted Ad Collapse Card */}
-        <div
-          data-testid="card-hide-promoted-ads"
-          className="mt-2.5 flex items-start justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-950/15 p-3"
-        >
-          <div>
-            <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-100">
-              <span>自动本地折叠 X 推广广告（$0 成本）</span>
-              <span className="rounded border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                $0 API
-              </span>
-            </div>
-            <div className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
-              纯本地识别并折叠 X 官方推广广告，绝不发给 Gemini 消耗额度，也不会误入拉黑队列
-            </div>
-          </div>
-          <ToggleSwitch
-            size="sm"
-            tone="emerald"
-            checked={scope.hidePromotedAds}
-            label="自动本地折叠 X 推广广告"
-            testId="toggle-hide-promoted-ads"
-            onChange={(next) =>
-              void onPatch(
-                { filter: { scope: { hidePromotedAds: next } } },
-                next ? '已开启本地自动折叠 X 推广广告（$0 成本）' : '已关闭推广广告自动折叠',
-              )
-            }
-          />
-        </div>
       </SectionCard>
 
       {/* Hidden Display Mode */}

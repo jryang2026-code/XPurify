@@ -557,6 +557,7 @@ export async function handleRuntimeMessage(
           settings: toPublicSettings(settings),
         });
         broadcastDashboardDirty(['settings']);
+        await refreshActionBadge();
         return ok<'UPDATE_SETTINGS'>({ settings });
       }
 
@@ -639,6 +640,7 @@ export async function handleRuntimeMessage(
           settings: toPublicSettings(saved),
         });
         broadcastDashboardDirty(['settings']);
+        await refreshActionBadge();
         return ok<'IMPORT_CONFIG'>({ settings: saved });
       }
 

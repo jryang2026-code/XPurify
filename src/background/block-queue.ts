@@ -117,6 +117,12 @@ export async function refreshActionBadge(nowMs = Date.now()): Promise<void> {
       return;
     }
 
+    const settings = await getSettings();
+    if (!settings.safety.showBadgeCount) {
+      await chrome.action.setBadgeText({ text: '' });
+      return;
+    }
+
     const pending = await listStagingQueue(['pending', 'in_progress']);
     const count = pending.length;
     if (count > 0) {

@@ -9,12 +9,14 @@ import type {
   ExtensionSettings,
   FactCheckModelId,
   FactCheckVerdict,
+  FilterIntensityPreset,
   HiddenDisplayMode,
   ImageResolutionMode,
+  IntensityPresetConfig,
   NegativeDimensionId,
 } from './types';
 
-export const SETTINGS_SCHEMA_VERSION = 4;
+export const SETTINGS_SCHEMA_VERSION = 5;
 
 export const XP_STORAGE_KEYS = {
   SETTINGS: 'xpurify_settings',
@@ -144,7 +146,7 @@ export const DIMENSION_METADATA: Record<BuiltInDimensionId, DimensionMetadata> =
 export const DISPLAY_MODE_LABELS_ZH: Record<HiddenDisplayMode, { label: string; desc: string }> = {
   slim_pill: {
     label: '紧凑折叠条（推荐）',
-    desc: '约 32px 单行占位条，显示原因与置信度，支持一键展开/信任/拉黑/联网核查，零滚动跳动。',
+    desc: '约 32px 单行占位条，默认低刺激静默灰阶、悬停显现操作按钮，零滚动跳动。',
   },
   blur_tag: {
     label: '模糊遮罩标签',
@@ -153,6 +155,60 @@ export const DISPLAY_MODE_LABELS_ZH: Record<HiddenDisplayMode, { label: string; 
   full_hide: {
     label: '极简收起',
     desc: '压缩推文内部高度为极细分隔线（不破坏虚拟滚动），仅在侧边栏日志中查看与恢复。',
+  },
+};
+
+export const INTENSITY_PRESET_CONFIGS: Record<
+  Exclude<FilterIntensityPreset, 'custom'>,
+  IntensityPresetConfig
+> = {
+  gentle: {
+    id: 'gentle',
+    labelZh: '轻度 · 绝不误杀',
+    shortLabelZh: '轻度',
+    descriptionZh: '高阈值过滤，只折掉非常明显的标题党、吹牛与回复机，对正常讨论极度宽容。',
+    thresholds: {
+      clickbait_hype: 0.78,
+      implausible_tech: 0.78,
+      rehashed_old_tech: 0.78,
+      engagement_bait: 0.75,
+      toxic_shill_slop: 0.80,
+      ai_reply_bot: 0.90,
+    },
+    builderProtectionThreshold: 0.58,
+    calmPillStyle: true,
+  },
+  balanced: {
+    id: 'balanced',
+    labelZh: '平衡 · 推荐',
+    shortLabelZh: '平衡',
+    descriptionZh: '经实测校准的默认档位，兼顾首页降噪召回率与评论区低误杀体验。',
+    thresholds: {
+      clickbait_hype: 0.65,
+      implausible_tech: 0.68,
+      rehashed_old_tech: 0.65,
+      engagement_bait: 0.65,
+      toxic_shill_slop: 0.68,
+      ai_reply_bot: 0.85,
+    },
+    builderProtectionThreshold: 0.65,
+    calmPillStyle: true,
+  },
+  strict: {
+    id: 'strict',
+    labelZh: '洁癖 · 强力心流',
+    shortLabelZh: '洁癖',
+    descriptionZh: '更果断地折掉夸张情绪、二手搬运、引流贴与低质量互动，打造极致安静的信息流。',
+    thresholds: {
+      clickbait_hype: 0.56,
+      implausible_tech: 0.60,
+      rehashed_old_tech: 0.56,
+      engagement_bait: 0.56,
+      toxic_shill_slop: 0.60,
+      ai_reply_bot: 0.78,
+    },
+    builderProtectionThreshold: 0.72,
+    calmPillStyle: true,
   },
 };
 
@@ -309,6 +365,8 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   },
   filter: {
     displayMode: 'slim_pill',
+    intensityPreset: 'balanced',
+    calmPillStyle: true,
     dimensions: createDefaultDimensions(),
     customRules: [],
     builderProtectionEnabled: true,
@@ -341,6 +399,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
     window15MinLimit: 5,
     circuitBreakerCooldownHours: 4,
     allowOffscreenHelperTab: true,
+    showBadgeCount: false,
   },
 };
 
