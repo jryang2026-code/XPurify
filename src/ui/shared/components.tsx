@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { DIMENSION_METADATA } from '@shared/constants';
+import { isCircuitBreakerActive } from '@shared/storage';
+import type { BuiltInDimensionId, CircuitBreakerState } from '@shared/types';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -9,9 +11,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { DIMENSION_METADATA } from '@shared/constants';
-import { isCircuitBreakerActive } from '@shared/storage';
-import type { BuiltInDimensionId, CircuitBreakerState } from '@shared/types';
+import { type ReactNode, useEffect, useState } from 'react';
 import { formatCountdown, formatPercent } from './runtime';
 
 // ----------------------------------------------------------------------------
@@ -30,6 +30,7 @@ export function BrandMark({ size = 24 }: { size?: number }) {
         height={Math.round(size * 0.68)}
         viewBox="0 0 24 24"
         fill="none"
+        aria-hidden="true"
       >
         <path
           d="M12 2.5L4.5 5.6V11.4C4.5 16.4 7.7 20.9 12 22.3C16.3 20.9 19.5 16.4 19.5 11.4V5.6L12 2.5Z"
@@ -74,11 +75,7 @@ export function ToggleSwitch({
   testId,
 }: ToggleSwitchProps) {
   const activeBg =
-    tone === 'emerald'
-      ? 'bg-emerald-500'
-      : tone === 'amber'
-        ? 'bg-amber-500'
-        : 'bg-[#1D9BF0]';
+    tone === 'emerald' ? 'bg-emerald-500' : tone === 'amber' ? 'bg-amber-500' : 'bg-[#1D9BF0]';
 
   const trackCls = size === 'sm' ? 'h-4.5 w-8' : 'h-5.5 w-10';
   const thumbCls =
@@ -114,7 +111,8 @@ export function ToggleSwitch({
 // ProbabilityPill & ReasonBadge
 // ----------------------------------------------------------------------------
 
-export type BadgeTone = 'amber' | 'rose' | 'orange' | 'purple' | 'sky' | 'red' | 'emerald' | 'slate';
+export type BadgeTone =
+  'amber' | 'rose' | 'orange' | 'purple' | 'sky' | 'red' | 'emerald' | 'slate';
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
   amber: 'bg-amber-500/12 text-amber-300 border-amber-500/30',
@@ -173,9 +171,7 @@ export function ReasonBadge({
     <span
       className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-tight ${TONE_CLASSES[resolvedTone] ?? TONE_CLASSES.slate}`}
     >
-      {dimensionId === 'genuine_builder' ? (
-        <Sparkles className="h-3 w-3 shrink-0" />
-      ) : null}
+      {dimensionId === 'genuine_builder' ? <Sparkles className="h-3 w-3 shrink-0" /> : null}
       <span className="truncate">{label}</span>
       {typeof probability === 'number' ? (
         <span className="xp-tabular opacity-90">{formatPercent(probability)}</span>
@@ -261,7 +257,8 @@ export function CircuitBreakerBanner({
               ) : null}
             </div>
             <p className="text-[11px] leading-relaxed text-rose-200/85">
-              {state.reason || '检测到 X 平台频控或风控挑战，系统已自动停止原生操作以保护账号安全。'}
+              {state.reason ||
+                '检测到 X 平台频控或风控挑战，系统已自动停止原生操作以保护账号安全。'}
             </p>
             <div className="xp-tabular text-[11px] text-rose-300/90">
               自动恢复倒计时：<span className="font-semibold text-rose-100">{countdown}</span>

@@ -1,20 +1,9 @@
-import { useState, type FormEvent } from 'react';
-import {
-  Compass,
-  Eye,
-  Plus,
-  ShieldCheck,
-  Users,
-  X,
-} from 'lucide-react';
 import { DISPLAY_MODE_LABELS_ZH } from '@shared/constants';
 import { normalizeHandle } from '@shared/storage';
-import type {
-  DeepPartial,
-  ExtensionSettings,
-  HiddenDisplayMode,
-} from '@shared/types';
+import type { DeepPartial, ExtensionSettings, HiddenDisplayMode } from '@shared/types';
 import { SectionCard, ToggleSwitch } from '@ui/shared/components';
+import { Compass, Eye, Plus, ShieldCheck, Users, X } from 'lucide-react';
+import { type FormEvent, useState } from 'react';
 
 interface ScopeDisplaySectionProps {
   settings: ExtensionSettings;
@@ -171,9 +160,7 @@ export function ScopeDisplaySection({ settings, onPatch }: ScopeDisplaySectionPr
             >
               <div>
                 <div className="text-xs font-semibold text-slate-100">{item.title}</div>
-                <div className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
-                  {item.desc}
-                </div>
+                <div className="mt-0.5 text-[11px] leading-relaxed text-slate-400">{item.desc}</div>
               </div>
               <ToggleSwitch
                 size="sm"
@@ -211,7 +198,10 @@ export function ScopeDisplaySection({ settings, onPatch }: ScopeDisplaySectionPr
                 key={mode}
                 type="button"
                 onClick={() =>
-                  void onPatch({ filter: { displayMode: mode } }, `显示模式已切换为：${titleMap[mode]}`)
+                  void onPatch(
+                    { filter: { displayMode: mode } },
+                    `显示模式已切换为：${titleMap[mode]}`,
+                  )
                 }
                 className={`cursor-pointer rounded-xl border p-3 text-left transition ${
                   selected
@@ -261,9 +251,7 @@ export function ScopeDisplaySection({ settings, onPatch }: ScopeDisplaySectionPr
                 tone="emerald"
                 checked={scope[item.key]}
                 label={item.title}
-                onChange={(next) =>
-                  void onPatch({ filter: { scope: { [item.key]: next } } })
-                }
+                onChange={(next) => void onPatch({ filter: { scope: { [item.key]: next } } })}
               />
             </div>
           ))}

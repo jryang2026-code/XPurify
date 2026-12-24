@@ -1,4 +1,14 @@
-import { useEffect, useState } from 'react';
+import { GEMINI_API_CONFIG } from '@shared/constants';
+import type {
+  ApiTierMode,
+  DecisionModelId,
+  DeepPartial,
+  ExtensionSettings,
+  FactCheckModelId,
+  ImageResolutionMode,
+} from '@shared/types';
+import { SectionCard, ToggleSwitch } from '@ui/shared/components';
+import { sendRuntimeMessage } from '@ui/shared/runtime';
 import {
   CheckCircle2,
   ChevronRight,
@@ -14,17 +24,7 @@ import {
   Wifi,
   XCircle,
 } from 'lucide-react';
-import { GEMINI_API_CONFIG } from '@shared/constants';
-import type {
-  ApiTierMode,
-  DecisionModelId,
-  DeepPartial,
-  ExtensionSettings,
-  FactCheckModelId,
-  ImageResolutionMode,
-} from '@shared/types';
-import { SectionCard, ToggleSwitch } from '@ui/shared/components';
-import { sendRuntimeMessage } from '@ui/shared/runtime';
+import { useEffect, useState } from 'react';
 
 interface ApiModelSectionProps {
   settings: ExtensionSettings;
@@ -112,8 +112,18 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
     desc: string;
   }> = [
     { id: 'off', title: '关闭审图', tokens: '0 tok', desc: '仅分析推文文本与账号元数据，最省费用' },
-    { id: 'low', title: '低清审图（推荐）', tokens: '280 tok/图', desc: '足以识别夸张截图、旧图翻炒与图表吹牛' },
-    { id: 'medium', title: '中清审图', tokens: '560 tok/图', desc: '更清晰读取代码/文字密集长截图' },
+    {
+      id: 'low',
+      title: '低清审图（推荐）',
+      tokens: '280 tok/图',
+      desc: '足以识别夸张截图、旧图翻炒与图表吹牛',
+    },
+    {
+      id: 'medium',
+      title: '中清审图',
+      tokens: '560 tok/图',
+      desc: '更清晰读取代码/文字密集长截图',
+    },
   ];
 
   const tierOptions: ReadonlyArray<{
@@ -206,8 +216,10 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
           <div className="flex items-start gap-2 rounded-lg border border-slate-800 bg-[#0B0F14]/80 px-3 py-2 text-[11px] leading-relaxed text-slate-400">
             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
             <span>
-              安全说明：API Key 仅保存在本地 <code className="text-slate-300">chrome.storage.local</code>
-              ，绝不上传第三方服务器，也不会注入到 x.com 页面脚本中。推荐使用 2026 AI Studio Authorization Key（或仅开启 Generative Language API 权限的受限 Key）。
+              安全说明：API Key 仅保存在本地{' '}
+              <code className="text-slate-300">chrome.storage.local</code>
+              ，绝不上传第三方服务器，也不会注入到 x.com 页面脚本中。推荐使用 2026 AI Studio
+              Authorization Key（或仅开启 Generative Language API 权限的受限 Key）。
             </span>
           </div>
 

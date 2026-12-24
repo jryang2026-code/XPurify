@@ -1,19 +1,16 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseInteractionsFactCheckResponse, runFactCheck } from '@background/fact-check-client';
 import {
-  parseInteractionsFactCheckResponse,
-  runFactCheck,
-} from '@background/fact-check-client';
-import {
+  clearAllData,
   DEFAULT_SETTINGS,
   GEMINI_API_CONFIG,
-  clearAllData,
   getDailyUsage,
   getFactCheck,
   mergeSettingsPatch,
   resetDbConnectionForTests,
 } from '@shared/index';
 import type { NormalizedTweet } from '@shared/types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 function makeTechTweet(overrides: Partial<NormalizedTweet> = {}): NormalizedTweet {
   return {
@@ -257,9 +254,7 @@ describe('background/fact-check-client', () => {
 
     globalThis.fetch = function (this: unknown): Promise<Response> {
       if (this !== globalThis) {
-        throw new TypeError(
-          "Failed to execute 'fetch' on 'WorkerGlobalScope': Illegal invocation",
-        );
+        throw new TypeError("Failed to execute 'fetch' on 'WorkerGlobalScope': Illegal invocation");
       }
       return Promise.resolve(
         new Response(
@@ -302,7 +297,8 @@ describe('background/fact-check-client', () => {
         ...DEFAULT_SETTINGS.api,
         geminiApiKey: 'test-gemini-paid-fallback-key',
         apiTier: 'paid' as const,
-        factCheckModel: 'legacy-unknown-model' as unknown as typeof DEFAULT_SETTINGS.api.factCheckModel,
+        factCheckModel:
+          'legacy-unknown-model' as unknown as typeof DEFAULT_SETTINGS.api.factCheckModel,
       },
     };
 

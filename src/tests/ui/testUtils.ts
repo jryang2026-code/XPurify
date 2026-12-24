@@ -1,11 +1,8 @@
-import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { vi } from 'vitest';
 import {
+  createEmptyDailyUsage,
   DEFAULT_BATCH_EXECUTION_STATE,
   DEFAULT_CIRCUIT_BREAKER_STATE,
   DEFAULT_SETTINGS,
-  createEmptyDailyUsage,
 } from '@shared/constants';
 import { mergeSettingsPatch } from '@shared/storage';
 import type {
@@ -16,6 +13,9 @@ import type {
   RuntimeMessage,
   RuntimeMessageResponseMap,
 } from '@shared/types';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { vi } from 'vitest';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -64,39 +64,30 @@ export function installChromeMock(
   const sidePanelOpenSpy = vi.fn().mockResolvedValue(undefined);
   const tabsCreateSpy = vi.fn().mockResolvedValue({ id: 99 });
   const tabsSendMessageSpy = vi.fn(
-    (
-      _tabId: number,
-      _msg: unknown,
-      cb?: (resp: unknown) => void,
-    ) => {
+    (_tabId: number, _msg: unknown, cb?: (resp: unknown) => void) => {
       if (cb) cb({ ok: true, found: true });
       return undefined;
     },
   );
   const tabsQuerySpy = vi.fn(
-    (
-      _queryInfo: chrome.tabs.QueryInfo,
-      cb?: (tabs: chrome.tabs.Tab[]) => void,
-    ) => {
+    (_queryInfo: chrome.tabs.QueryInfo, cb?: (tabs: chrome.tabs.Tab[]) => void) => {
       const list = activeTab ? [activeTab as chrome.tabs.Tab] : [];
       if (cb) cb(list);
       return undefined;
     },
   );
 
-  const sendMessage = vi.fn(
-    (msg: RuntimeMessage, callback?: (response: unknown) => void) => {
-      sentMessages.push(msg);
-      const resultOrPromise = handler(msg);
-      if (callback) {
-        Promise.resolve(resultOrPromise).then((res) => {
-          callback(res);
-        });
-        return undefined;
-      }
-      return Promise.resolve(resultOrPromise);
-    },
-  );
+  const sendMessage = vi.fn((msg: RuntimeMessage, callback?: (response: unknown) => void) => {
+    sentMessages.push(msg);
+    const resultOrPromise = handler(msg);
+    if (callback) {
+      Promise.resolve(resultOrPromise).then((res) => {
+        callback(res);
+      });
+      return undefined;
+    }
+    return Promise.resolve(resultOrPromise);
+  });
 
   const mockChrome = {
     runtime: {
@@ -169,9 +160,7 @@ export function installChromeMock(
   };
 }
 
-export function createMockSettings(
-  patch?: DeepPartial<ExtensionSettings>,
-): ExtensionSettings {
+export function createMockSettings(patch?: DeepPartial<ExtensionSettings>): ExtensionSettings {
   const base = mergeSettingsPatch(DEFAULT_SETTINGS, {
     api: { geminiApiKey: 'test-gemini-auth-key-001' },
     filter: { scope: { hidePromotedAds: true } },
@@ -179,9 +168,7 @@ export function createMockSettings(
   return patch ? mergeSettingsPatch(base, patch) : base;
 }
 
-export function createMockSnapshot(
-  overrides?: Partial<DashboardSnapshot>,
-): DashboardSnapshot {
+export function createMockSnapshot(overrides?: Partial<DashboardSnapshot>): DashboardSnapshot {
   const now = Date.now();
   const today = '2026-12-14';
   const settings = overrides?.settings ?? createMockSettings();

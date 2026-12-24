@@ -62,9 +62,7 @@ export interface DecisionScoreQuestion {
 }
 
 export type DecisionQuestion =
-  | DecisionNoulQuestion
-  | DecisionChoiceQuestion
-  | DecisionScoreQuestion;
+  DecisionNoulQuestion | DecisionChoiceQuestion | DecisionScoreQuestion;
 
 export interface CreateDecisionRequest {
   model: string;
@@ -163,10 +161,7 @@ export class DecisionApiError extends Error {
   }
 }
 
-export function inferImageMimeType(
-  url: string,
-  explicitMimeType?: string,
-): SupportedImageMimeType {
+export function inferImageMimeType(url: string, explicitMimeType?: string): SupportedImageMimeType {
   const normalizedExplicit = explicitMimeType?.split(';')[0]?.trim().toLowerCase();
   if (
     normalizedExplicit === 'image/jpeg' ||
@@ -225,9 +220,7 @@ export function arrayBufferToBase64(buffer: ArrayBuffer): string {
  */
 export function resolveFetch(customFetch?: typeof fetch): typeof fetch {
   if (customFetch) {
-    return customFetch === globalThis.fetch
-      ? globalThis.fetch.bind(globalThis)
-      : customFetch;
+    return customFetch === globalThis.fetch ? globalThis.fetch.bind(globalThis) : customFetch;
   }
   return globalThis.fetch.bind(globalThis);
 }
@@ -288,10 +281,12 @@ function parseRetryAfterMs(headerVal: string | null): number | undefined {
 function isImageUriRetrievalError(httpStatus: number, code: string, message: string): boolean {
   if (httpStatus !== 400 && httpStatus !== 422) return false;
   if (SAFETY_ERROR_CODES.has(code)) return false;
-  return /\b(url|uri|fetch|retriev|download|image|media)\b/i.test(message) &&
+  return (
+    /\b(url|uri|fetch|retriev|download|image|media)\b/i.test(message) &&
     /(failed|unable|cannot|could not|timeout|unreachable|inaccessible|invalid.*uri|invalid.*url|fetch|retriev)/i.test(
       message,
-    );
+    )
+  );
 }
 
 function defaultSleep(ms: number): Promise<void> {
@@ -343,11 +338,8 @@ function normalizeAnswers(
   for (const [key, raw] of Object.entries(rawAnswers)) {
     if (!raw || typeof raw !== 'object') continue;
     const type = raw.type;
-    const hasConfidence =
-      typeof raw.confidence === 'number' && Number.isFinite(raw.confidence);
-    const confidence = hasConfidence
-      ? Math.max(0, Math.min(1, raw.confidence as number))
-      : 0;
+    const hasConfidence = typeof raw.confidence === 'number' && Number.isFinite(raw.confidence);
+    const confidence = hasConfidence ? Math.max(0, Math.min(1, raw.confidence as number)) : 0;
 
     if (type === 'noul' && typeof raw.noul === 'number' && Number.isFinite(raw.noul)) {
       const noul = Math.max(0, Math.min(1, raw.noul));
@@ -418,11 +410,7 @@ async function convertUriImagesToInlineBase64(
   const converted: DecisionInputBlock[] = [];
   for (const block of input) {
     if (block.type === 'image' && block.uri && !block.data) {
-      const fetched = await fetchImageAsInlineBase64(
-        block.uri,
-        Math.min(timeoutMs, 8000),
-        doFetch,
-      );
+      const fetched = await fetchImageAsInlineBase64(block.uri, Math.min(timeoutMs, 8000), doFetch);
       if (fetched) {
         converted.push({
           type: 'image',
@@ -520,8 +508,7 @@ async function executeSingleDecisionFetch(params: {
   if (blockReason) {
     throw new DecisionApiError({
       message:
-        data.prompt_feedback?.block_reason_message ||
-        `输入内容被安全策略拦截（${blockReason}）`,
+        data.prompt_feedback?.block_reason_message || `输入内容被安全策略拦截（${blockReason}）`,
       httpStatus: 200,
       errorCode: blockReason,
       isSafetyBlock: true,
@@ -614,7 +601,7 @@ export async function callDecisionsApi(options: CallDecisionsOptions): Promise<D
         throw err;
       }
 
-      const baseMs = 500 * Math.pow(2, attempt);
+      const baseMs = 500 * 2 ** attempt;
       const jitterMs = Math.floor(Math.random() * 400);
       const computedBackoff = Math.min(8000, baseMs + jitterMs);
       const delayMs =
@@ -686,7 +673,8 @@ export async function testApiKey(
       valid: true,
       latencyMs,
       message: `连接成功！${model} 正常响应（耗时 ${latencyMs} ms，本次探测消耗 ${tokens} 输入 tokens，0 输出 tokens）。`,
-      tierHint: '若需启用“联网核查”（Google Search Grounding），请确认该 Key 所属项目已开启付费层（Paid Tier）。',
+      tierHint:
+        '若需启用“联网核查”（Google Search Grounding），请确认该 Key 所属项目已开启付费层（Paid Tier）。',
     };
   } catch (err: unknown) {
     const latencyMs = Math.max(1, Date.now() - startedAt);

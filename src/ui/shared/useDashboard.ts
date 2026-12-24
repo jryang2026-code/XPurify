@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { XP_STORAGE_KEYS } from '@shared/constants';
 import { mergeSettingsPatch, sanitizeSettings } from '@shared/storage';
 import type {
@@ -12,6 +11,7 @@ import type {
   NormalizedTweet,
   StageAuthorInput,
 } from '@shared/types';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { sendRuntimeMessage, subscribeBroadcastEvents } from './runtime';
 
 export interface MutationOutcome {
@@ -54,10 +54,7 @@ export interface UseDashboardReturn {
     actionType: NativeActionPreference,
     sourceTweetId?: string,
   ) => Promise<MutationOutcome>;
-  startBatch: (
-    actionType: NativeActionPreference,
-    handles?: string[],
-  ) => Promise<MutationOutcome>;
+  startBatch: (actionType: NativeActionPreference, handles?: string[]) => Promise<MutationOutcome>;
   pauseBatch: () => Promise<MutationOutcome>;
   resumeBatch: () => Promise<MutationOutcome>;
   cancelBatch: () => Promise<MutationOutcome>;
@@ -349,10 +346,7 @@ export function useDashboard(options?: UseDashboardOptions): UseDashboardReturn 
   );
 
   const startBatch = useCallback(
-    async (
-      actionType: NativeActionPreference,
-      handles?: string[],
-    ): Promise<MutationOutcome> => {
+    async (actionType: NativeActionPreference, handles?: string[]): Promise<MutationOutcome> => {
       const res = await sendRuntimeMessage({
         type: 'START_BATCH_EXECUTION',
         actionType,
@@ -398,9 +392,7 @@ export function useDashboard(options?: UseDashboardOptions): UseDashboardReturn 
   const resetCircuitBreaker = useCallback(async (): Promise<MutationOutcome> => {
     const res = await sendRuntimeMessage({ type: 'RESET_CIRCUIT_BREAKER' });
     if (res.ok) {
-      setSnapshot((prev) =>
-        prev ? { ...prev, circuitBreaker: res.data.circuitBreaker } : prev,
-      );
+      setSnapshot((prev) => (prev ? { ...prev, circuitBreaker: res.data.circuitBreaker } : prev));
       return { ok: true };
     }
     return { ok: false, error: res.error };

@@ -1,4 +1,3 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   decodeSnowflakeTimestampMs,
   extractOperationName,
@@ -6,16 +5,18 @@ import {
   parseGraphQLResponse,
   parseUserByScreenNameResponse,
 } from '@content/graphql-parser';
-import { XP_BRIDGE_CHANNEL, type MainWorldBridgeMessage } from '@shared/types';
-
 import { installMainHook } from '@content/main-hook';
+import { type MainWorldBridgeMessage, XP_BRIDGE_CHANNEL } from '@shared/types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const FIXED_NOW_MS = Date.parse('2026-12-14T12:00:00Z');
 
 describe('graphql-parser', () => {
   it('extracts watched operation names from rotating GraphQL query hashes', () => {
     expect(
-      extractOperationName('https://x.com/i/api/graphql/AbCd1234EfGh/HomeTimeline?variables=%7B%7D'),
+      extractOperationName(
+        'https://x.com/i/api/graphql/AbCd1234EfGh/HomeTimeline?variables=%7B%7D',
+      ),
     ).toBe('HomeTimeline');
     expect(
       extractOperationName('https://api.x.com/graphql/ZzYyXx99/HomeTimeline?variables=%7B%7D'),
@@ -23,12 +24,10 @@ describe('graphql-parser', () => {
     expect(
       extractOperationName('https://x.com/i/api/graphql/XyZ9876/TweetDetail?variables=%7B%7D'),
     ).toBe('TweetDetail');
-    expect(
-      extractOperationName('https://x.com/i/api/graphql/q123/HomeLatestTimeline'),
-    ).toBe('HomeLatestTimeline');
-    expect(
-      extractOperationName('https://x.com/i/api/graphql/q999/UnknownOp'),
-    ).toBeNull();
+    expect(extractOperationName('https://x.com/i/api/graphql/q123/HomeLatestTimeline')).toBe(
+      'HomeLatestTimeline',
+    );
+    expect(extractOperationName('https://x.com/i/api/graphql/q999/UnknownOp')).toBeNull();
   });
 
   it('normalizes Nov 2026 modular user schema (no .legacy object)', () => {
@@ -423,9 +422,7 @@ describe('graphql-parser', () => {
                                   'https://pbs.twimg.com/ext_tw_video_thumb/2026/img/demo.jpg',
                               },
                             ],
-                            url_entities: [
-                              { expanded_url: 'https://github.com/example/fastterm' },
-                            ],
+                            url_entities: [{ expanded_url: 'https://github.com/example/fastterm' }],
                             counts: {
                               reply_count: 18,
                               retweet_count: 64,
@@ -813,7 +810,10 @@ describe('graphql-parser', () => {
                           rest_id: '600001',
                           core: {
                             user_results: {
-                              result: { rest_id: '10', core: { screen_name: 'MakerDev', name: 'Maker Dev' } },
+                              result: {
+                                rest_id: '10',
+                                core: { screen_name: 'MakerDev', name: 'Maker Dev' },
+                              },
                             },
                           },
                           details: {
@@ -868,7 +868,10 @@ describe('graphql-parser', () => {
                                 rest_id: '600003',
                                 core: {
                                   user_results: {
-                                    result: { rest_id: '10', core: { screen_name: 'MakerDev', name: 'Maker Dev' } },
+                                    result: {
+                                      rest_id: '10',
+                                      core: { screen_name: 'MakerDev', name: 'Maker Dev' },
+                                    },
                                   },
                                 },
                                 details: {

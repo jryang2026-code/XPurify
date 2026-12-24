@@ -1,8 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  TweetDomTracker,
   detectPromotedAdInDom,
   detectRepliedByOpInDom,
   detectTimelineContext,
@@ -11,15 +9,17 @@ import {
   extractTweetFromDom,
   extractTweetIdFromArticle,
   getFocalStatusInfo,
+  TweetDomTracker,
 } from '@content/dom-extractor';
 import {
   clearAllUi,
   clearCellUi,
-  renderTweetCell,
   type FactCheckCardState,
+  renderTweetCell,
   type TweetUiCallbacks,
 } from '@content/ui-renderer';
 import type { FactCheckResult, NormalizedTweet, TweetEvaluationResult } from '@shared/types';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 function makeSampleTweet(overrides?: Partial<NormalizedTweet>): NormalizedTweet {
   return {
@@ -68,7 +68,10 @@ function makeFlaggedEvaluation(overrides?: Partial<TweetEvaluationResult>): Twee
   };
 }
 
-function createTweetCellDom(tweetId = '1234567890', handle = 'FakeTechHype'): {
+function createTweetCellDom(
+  tweetId = '1234567890',
+  handle = 'FakeTechHype',
+): {
   cell: HTMLElement;
   article: HTMLElement;
 } {
@@ -117,11 +120,17 @@ describe('ui-renderer & virtualizer safety', () => {
     expect(css).not.toMatch(/cellInnerDiv[^{]*\{[^}]*display\s*:\s*none/i);
     expect(css).not.toMatch(/role\s*=\s*["']article["'][^{]*\{[^}]*display\s*:\s*none/i);
     // v0.2 zero-overlap layout invariants (clears header, Grok/···, Views counter, AND video controls)
-    expect(css).toMatch(/\.xp-hover-bar\s*\{[^}]*top:\s*34px;[^}]*right:\s*12px;[^}]*bottom:\s*auto;/s);
-    expect(css).toMatch(/\.xp-builder-badge\s*\{[^}]*position:\s*relative;[^}]*width:\s*fit-content;[^}]*margin:\s*-2px 12px 8px 64px;/s);
+    expect(css).toMatch(
+      /\.xp-hover-bar\s*\{[^}]*top:\s*34px;[^}]*right:\s*12px;[^}]*bottom:\s*auto;/s,
+    );
+    expect(css).toMatch(
+      /\.xp-builder-badge\s*\{[^}]*position:\s*relative;[^}]*width:\s*fit-content;[^}]*margin:\s*-2px 12px 8px 64px;/s,
+    );
     // v0.4 Calm Focus low-salience pill CSS invariants (hover-revealed actions, muted grayscale)
     expect(css).toMatch(/\.xp-pill-bar\.xp-pill-calm\s*\{[^}]*opacity:\s*0\.62;/s);
-    expect(css).toMatch(/\.xp-pill-bar\.xp-pill-calm \.xp-pill-actions\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none;/s);
+    expect(css).toMatch(
+      /\.xp-pill-bar\.xp-pill-calm \.xp-pill-actions\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none;/s,
+    );
     expect(css).toMatch(/\.xp-pill-bar\.xp-pill-calm:hover \.xp-pill-actions/s);
   });
 
@@ -186,7 +195,12 @@ describe('ui-renderer & virtualizer safety', () => {
         cell,
         article,
         tweet,
-        evaluation: { ...evaluation, action: 'keep', protectedByBuilder: true, builderProbability: 0.9 },
+        evaluation: {
+          ...evaluation,
+          action: 'keep',
+          protectedByBuilder: true,
+          builderProbability: 0.9,
+        },
         displayMode: 'slim_pill',
         expanded: false,
         callbacks,
@@ -403,7 +417,9 @@ describe('ui-renderer & virtualizer safety', () => {
       isAutoProtectedFollowing: true,
       callbacks,
     });
-    const unprotectBtn = cell.querySelector<HTMLButtonElement>('[data-xp-action="unprotect-following"]');
+    const unprotectBtn = cell.querySelector<HTMLButtonElement>(
+      '[data-xp-action="unprotect-following"]',
+    );
     expect(unprotectBtn?.textContent).toBe('开启净化');
     expect(cell.querySelector('[data-xp-action="trust"]')).toBeNull();
     unprotectBtn?.click();
@@ -478,7 +494,9 @@ describe('dom-extractor route detection & fallback extraction', () => {
       </div>
     `;
     expect(detectTimelineContext(document, { pathname: '/home' })).toBe('for_you');
-    expect(detectTimelineContext(document, { pathname: '/MakerDev/status/123456' })).toBe('replies');
+    expect(detectTimelineContext(document, { pathname: '/MakerDev/status/123456' })).toBe(
+      'replies',
+    );
     expect(detectTimelineContext(document, { pathname: '/search' })).toBe('search');
 
     // Custom pinned topic tabs (idx >= 2, e.g. 足球 / 电影与电视 / 游戏) MUST return 'unknown'
@@ -553,7 +571,13 @@ describe('dom-extractor route detection & fallback extraction', () => {
     // 2. [SUB x2] customer reply directly answered by OP below gets repliedByOp = true + Snowflake ms
     const customerCell = document.getElementById('customer-cell')!;
     expect(detectRepliedByOpInDom(customerCell, 'MakerDev', 'happy_user')).toBe(true);
-    const customerTweet = extractTweetFromDom(customerCell, 'replies', focalId, Date.now(), 'MakerDev');
+    const customerTweet = extractTweetFromDom(
+      customerCell,
+      'replies',
+      focalId,
+      Date.now(),
+      'MakerDev',
+    );
     expect(customerTweet?.repliedByOp).toBe(true);
     expect(customerTweet?.createdAtMs).toBe(replyMs);
 
@@ -714,7 +738,9 @@ describe('dom-extractor route detection & fallback extraction', () => {
     expect(extracted?.text).not.toContain('Nested quoted tweet');
     expect(extracted?.isQuote).toBe(true);
     // Own attachment image kept, nested quoted image excluded
-    expect(extracted?.media.map((m) => m.url)).toEqual(['https://pbs.twimg.com/media/fastterm_own.png']);
+    expect(extracted?.media.map((m) => m.url)).toEqual([
+      'https://pbs.twimg.com/media/fastterm_own.png',
+    ]);
 
     // Render slim_pill on 2026 XDS cell -> collapses <article role="none"> while keeping div[role="article"] & li visible
     const callbacks = makeCallbacks();

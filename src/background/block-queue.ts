@@ -663,9 +663,7 @@ export async function executeSingleAction(
       nowMs,
     });
     await incrementDailyUsage(
-      params.actionType === 'block'
-        ? { nativeBlocksExecuted: 1 }
-        : { nativeMutesExecuted: 1 },
+      params.actionType === 'block' ? { nativeBlocksExecuted: 1 } : { nativeMutesExecuted: 1 },
     );
     await appendAuditEntry({
       timestamp: nowMs,
@@ -870,9 +868,7 @@ export async function startBatchExecution(params: {
   return initialState;
 }
 
-export async function runNextBatchStep(
-  deps?: BlockQueueRuntimeDeps,
-): Promise<BatchExecutionState> {
+export async function runNextBatchStep(deps?: BlockQueueRuntimeDeps): Promise<BatchExecutionState> {
   if (isBatchStepRunning) {
     return getBatchExecutionState();
   }

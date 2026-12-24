@@ -172,8 +172,8 @@ export const INTENSITY_PRESET_CONFIGS: Record<
       implausible_tech: 0.78,
       rehashed_old_tech: 0.78,
       engagement_bait: 0.75,
-      toxic_shill_slop: 0.80,
-      ai_reply_bot: 0.90,
+      toxic_shill_slop: 0.8,
+      ai_reply_bot: 0.9,
     },
     builderProtectionThreshold: 0.58,
     calmPillStyle: true,
@@ -201,10 +201,10 @@ export const INTENSITY_PRESET_CONFIGS: Record<
     descriptionZh: '更果断地折掉夸张情绪、二手搬运、引流贴与低质量互动，打造极致安静的信息流。',
     thresholds: {
       clickbait_hype: 0.56,
-      implausible_tech: 0.60,
+      implausible_tech: 0.6,
       rehashed_old_tech: 0.56,
       engagement_bait: 0.56,
-      toxic_shill_slop: 0.60,
+      toxic_shill_slop: 0.6,
       ai_reply_bot: 0.78,
     },
     builderProtectionThreshold: 0.72,
@@ -249,7 +249,7 @@ export const GEMINI_API_CONFIG = {
     }
   >,
   /** Paid Tier pricing: $0.10 per 1M input tokens, $0 output */
-  DECISION_PAID_INPUT_USD_PER_1M: 0.10,
+  DECISION_PAID_INPUT_USD_PER_1M: 0.1,
   /** Search Grounding pricing after 5k free/month: $14 per 1,000 executed search queries */
   SEARCH_GROUNDING_USD_PER_1K_QUERIES: 14.0,
   IMAGE_TOKENS_BY_RESOLUTION: {

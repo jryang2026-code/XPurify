@@ -1,16 +1,9 @@
-import { useRef, useState, type ChangeEvent } from 'react';
-import {
-  AlertTriangle,
-  Database,
-  Download,
-  FileJson,
-  Trash2,
-  Upload,
-} from 'lucide-react';
 import { DEFAULT_SETTINGS } from '@shared/constants';
 import type { DeepPartial, ExtensionSettings } from '@shared/types';
 import { SectionCard } from '@ui/shared/components';
 import { sendRuntimeMessage } from '@ui/shared/runtime';
+import { AlertTriangle, Database, Download, FileJson, Trash2, Upload } from 'lucide-react';
+import { type ChangeEvent, useRef, useState } from 'react';
 
 interface DataMaintenanceSectionProps {
   onSettingsReplaced: (next: ExtensionSettings) => void;

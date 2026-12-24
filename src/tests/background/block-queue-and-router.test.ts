@@ -1,5 +1,4 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cancelBatchExecution,
   closeHelperTab,
@@ -14,14 +13,10 @@ import {
   startBatchExecution,
   tripCircuitBreaker,
 } from '@background/block-queue';
+import { handleRuntimeMessage, resetInFlightEvaluationsForTests } from '@background/index';
 import {
-  handleRuntimeMessage,
-  resetInFlightEvaluationsForTests,
-} from '@background/index';
-import {
-  DEFAULT_SETTINGS,
-  XP_ALARMS,
   clearAllData,
+  DEFAULT_SETTINGS,
   getAuthorReputation,
   getBatchExecutionState,
   getCircuitBreakerState,
@@ -34,8 +29,10 @@ import {
   resetDbConnectionForTests,
   saveSettings,
   upsertStagingQueueItem,
+  XP_ALARMS,
 } from '@shared/index';
 import type { DomActionResponse, NormalizedTweet } from '@shared/types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface MockChromeEnv {
   store: Map<string, unknown>;
@@ -47,9 +44,7 @@ interface MockChromeEnv {
   removedTabIds: number[];
   badgeText: string;
   badgeColor: string;
-  setTabMessageHandler: (
-    fn: (tabId: number, msg: unknown) => Promise<unknown> | unknown,
-  ) => void;
+  setTabMessageHandler: (fn: (tabId: number, msg: unknown) => Promise<unknown> | unknown) => void;
   setTabUpdateBehavior: (
     fn: (
       tabId: number,
@@ -76,11 +71,12 @@ function installMockChrome(): MockChromeEnv {
   let badgeColor = '';
   let nextTabId = 200;
 
-  let tabMessageHandler: (tabId: number, msg: unknown) => Promise<unknown> | unknown = async () => ({
-    ok: true,
-    executed: true,
-    method: 'dom_visible',
-  });
+  let tabMessageHandler: (tabId: number, msg: unknown) => Promise<unknown> | unknown =
+    async () => ({
+      ok: true,
+      executed: true,
+      method: 'dom_visible',
+    });
 
   let tabUpdateBehavior:
     | ((
@@ -103,11 +99,7 @@ function installMockChrome(): MockChromeEnv {
     (tabId: number, info: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab) => void
   >();
 
-  const emitUpdated = (
-    id: number,
-    changeInfo: chrome.tabs.TabChangeInfo,
-    tab: chrome.tabs.Tab,
-  ) => {
+  const emitUpdated = (id: number, changeInfo: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab) => {
     for (const fn of tabUpdatedListeners) {
       fn(id, changeInfo, tab);
     }
@@ -188,8 +180,7 @@ function installMockChrome(): MockChromeEnv {
       query: vi.fn(async () => [...existingTabs]),
       get: vi.fn(async (tabId: number) => {
         const found =
-          existingTabs.find((t) => t.id === tabId) ??
-          createdTabs.find((t) => t.id === tabId);
+          existingTabs.find((t) => t.id === tabId) ?? createdTabs.find((t) => t.id === tabId);
         if (!found) throw new Error('Tab not found');
         return { ...found };
       }),
@@ -349,9 +340,9 @@ describe('background/block-queue & router', () => {
     await tripCircuitBreaker({ reason: 'HTTP 429 from X', httpStatus: 429 });
     expect(env.badgeText).toBe('!');
 
-    await expect(
-      executeSingleAction({ handle: 'BotTwo', actionType: 'block' }),
-    ).rejects.toThrow('熔断');
+    await expect(executeSingleAction({ handle: 'BotTwo', actionType: 'block' })).rejects.toThrow(
+      '熔断',
+    );
 
     await upsertStagingQueueItem({
       handle: 'BotTwo',
@@ -505,10 +496,7 @@ describe('background/block-queue & router', () => {
     // Extension Options page CAN read full settings and dashboard snapshot
     const fullSettings = await handleRuntimeMessage({ type: 'GET_SETTINGS' }, optionsSender);
     expect(fullSettings.ok).toBe(true);
-    const snapshot = await handleRuntimeMessage(
-      { type: 'GET_DASHBOARD_SNAPSHOT' },
-      optionsSender,
-    );
+    const snapshot = await handleRuntimeMessage({ type: 'GET_DASHBOARD_SNAPSHOT' }, optionsSender);
     expect(snapshot.ok).toBe(true);
 
     // Single-flight deduplication: two concurrent EVALUATE_TWEETS for same tweetId -> 1 Gemini fetch!
@@ -644,7 +632,10 @@ describe('background/block-queue & router', () => {
     expect(await getStagingQueueItem('manualstage')).toBeUndefined();
 
     // Open side panel
-    const spRes = await handleRuntimeMessage({ type: 'OPEN_SIDE_PANEL', tabId: 101 }, optionsSender);
+    const spRes = await handleRuntimeMessage(
+      { type: 'OPEN_SIDE_PANEL', tabId: 101 },
+      optionsSender,
+    );
     expect(spRes.ok).toBe(true);
     if (spRes.ok) expect(spRes.opened).toBe(true);
 
@@ -808,12 +799,20 @@ describe('background/block-queue & router', () => {
       setTimeout(() => {
         record.status = 'loading';
         record.url = nextUrl;
-        emitUpdated(tabId, { status: 'loading', url: nextUrl }, record as unknown as chrome.tabs.Tab);
+        emitUpdated(
+          tabId,
+          { status: 'loading', url: nextUrl },
+          record as unknown as chrome.tabs.Tab,
+        );
       }, 10);
       setTimeout(() => {
         record.status = 'complete';
         record.url = nextUrl;
-        emitUpdated(tabId, { status: 'complete', url: nextUrl }, record as unknown as chrome.tabs.Tab);
+        emitUpdated(
+          tabId,
+          { status: 'complete', url: nextUrl },
+          record as unknown as chrome.tabs.Tab,
+        );
       }, 30);
     });
 
@@ -844,10 +843,7 @@ describe('background/block-queue & router', () => {
     } as unknown as chrome.runtime.MessageSender;
 
     // Pre-seed whitelist to verify unprotect removes from whitelist too
-    await handleRuntimeMessage(
-      { type: 'TRUST_AUTHOR', handle: '@NoisyFollowed' },
-      uiSender,
-    );
+    await handleRuntimeMessage({ type: 'TRUST_AUTHOR', handle: '@NoisyFollowed' }, uiSender);
     expect((await getSettings()).filter.whitelistHandles).toContain('noisyfollowed');
 
     // Content script toggles unprotect: true -> strips API key, pushes AUTHOR_STATE_CHANGED('normal')
@@ -896,9 +892,7 @@ describe('background/block-queue & router', () => {
       const api = (reprotectRes.settings as { api: Record<string, unknown> }).api;
       expect(api.geminiApiKey).toBe('test-secret-byok-key-001');
     }
-    expect((await getSettings()).filter.unprotectedFollowingHandles).not.toContain(
-      'noisyfollowed',
-    );
+    expect((await getSettings()).filter.unprotectedFollowingHandles).not.toContain('noisyfollowed');
   });
 
   it('routes TEST_API_KEY with explicit decisionModel override, saved settings fallback, and blocks x.com senders', async () => {
@@ -965,11 +959,7 @@ describe('background/block-queue & router', () => {
         expect(savedV1Res.message).toContain('gemini-decision-1');
       }
 
-      expect(seenModels).toEqual([
-        'gemini-decision-2',
-        'gemini-decision-1',
-        'gemini-decision-1',
-      ]);
+      expect(seenModels).toEqual(['gemini-decision-2', 'gemini-decision-1', 'gemini-decision-1']);
     } finally {
       globalThis.fetch = originalFetch;
     }

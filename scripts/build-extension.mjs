@@ -108,10 +108,7 @@ function copyStaticAssets() {
   const distIcons = resolve(DIST, 'icons');
   mkdirSync(distIcons, { recursive: true });
   for (const size of [16, 32, 48, 128]) {
-    copyFileSync(
-      resolve(ICONS_DIR, `icon${size}.png`),
-      resolve(distIcons, `icon${size}.png`),
-    );
+    copyFileSync(resolve(ICONS_DIR, `icon${size}.png`), resolve(distIcons, `icon${size}.png`));
   }
 }
 
@@ -140,7 +137,9 @@ function verifyArtifacts() {
   for (const file of ['content-main.js', 'content-isolated.js']) {
     const src = readFileSync(resolve(DIST, file), 'utf8');
     if (/^\s*import\s+/m.test(src)) {
-      throw new Error(`Content script ${file} contains top-level ES import; must be self-contained IIFE.`);
+      throw new Error(
+        `Content script ${file} contains top-level ES import; must be self-contained IIFE.`,
+      );
     }
   }
 

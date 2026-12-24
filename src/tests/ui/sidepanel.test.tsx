@@ -1,14 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeSettingsPatch } from '@shared/storage';
 import type { BatchExecutionState, FactCheckResult } from '@shared/types';
 import { SidePanelApp } from '@ui/sidepanel/SidePanelApp';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clickEl,
   createMockSnapshot,
   installChromeMock,
+  type RenderedHarness,
   renderUi,
   setInputValue,
-  type RenderedHarness,
 } from './testUtils';
 
 let harness: RenderedHarness | null = null;
@@ -73,7 +73,8 @@ describe('SidePanelApp', () => {
     const { container } = harness;
 
     // Quota & Safety bar
-    const quotaText = container.querySelector('[data-testid="quota-safety-bar"]')?.textContent ?? '';
+    const quotaText =
+      container.querySelector('[data-testid="quota-safety-bar"]')?.textContent ?? '';
     expect(quotaText).toContain('今日拉黑 3/25');
     expect(quotaText).toContain('15分钟 1/5');
     expect(quotaText).toContain('随机间隔 8–20s');
@@ -99,9 +100,7 @@ describe('SidePanelApp', () => {
     ).toBe(true);
 
     // Multi-select a single item and run batch local mute -> sends ONLY selected handle
-    const selectCheckboxBtn = firstCard?.querySelector(
-      'button[aria-label="选择 @AiBot_Reply99"]',
-    );
+    const selectCheckboxBtn = firstCard?.querySelector('button[aria-label="选择 @AiBot_Reply99"]');
     await clickEl(selectCheckboxBtn ?? null);
     await clickEl(container.querySelector('[data-testid="btn-batch-local-mute"]'));
     expect(
@@ -213,7 +212,10 @@ describe('SidePanelApp', () => {
       if (msg.type === 'TRUST_AUTHOR') {
         const nextSettings = mergeSettingsPatch(snapshot.settings, {
           filter: {
-            whitelistHandles: [...snapshot.settings.filter.whitelistHandles, msg.handle.toLowerCase()],
+            whitelistHandles: [
+              ...snapshot.settings.filter.whitelistHandles,
+              msg.handle.toLowerCase(),
+            ],
           },
         });
         snapshot = { ...snapshot, settings: nextSettings };
@@ -299,9 +301,7 @@ describe('SidePanelApp', () => {
     // Click 重新核查 -> sends forceRefresh: true and renders verdict, citations & safe grounding chips
     await clickEl(container.querySelector('[data-testid="btn-retry-fact-check-1880000002"]'));
     expect(
-      ctrl.sentMessages.some(
-        (m) => m.type === 'REQUEST_FACT_CHECK' && m.forceRefresh === true,
-      ),
+      ctrl.sentMessages.some((m) => m.type === 'REQUEST_FACT_CHECK' && m.forceRefresh === true),
     ).toBe(true);
     const fcBox = container.querySelector('[data-testid="fact-check-result-1880000002"]');
     expect(fcBox?.getAttribute('data-status')).toBe('loaded');

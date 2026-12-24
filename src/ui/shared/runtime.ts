@@ -98,8 +98,7 @@ export function sendRuntimeMessage<T extends RuntimeMessage['type']>(
       ) {
         (maybePromise as PromiseLike<unknown>).then(
           (res) => finish(res),
-          (err: unknown) =>
-            finish(undefined, err instanceof Error ? err.message : String(err)),
+          (err: unknown) => finish(undefined, err instanceof Error ? err.message : String(err)),
         );
       }
     } catch (err) {
@@ -162,10 +161,8 @@ async function queryActiveTab(): Promise<chrome.tabs.Tab | undefined> {
         q: chrome.tabs.QueryInfo,
         cb: (tabs: chrome.tabs.Tab[]) => void,
       ) => unknown;
-      const maybePromise = queryFn.call(
-        chrome.tabs,
-        { active: true, currentWindow: true },
-        (res) => done(res),
+      const maybePromise = queryFn.call(chrome.tabs, { active: true, currentWindow: true }, (res) =>
+        done(res),
       );
 
       if (
@@ -284,8 +281,7 @@ export async function scrollToTweetOrOpen(
 ): Promise<{ scrolled: boolean; openedTab: boolean }> {
   const activeTab = await queryActiveTab();
   const isXTab =
-    typeof activeTab?.url === 'string' &&
-    /^https:\/\/(x\.com|twitter\.com)\//i.test(activeTab.url);
+    typeof activeTab?.url === 'string' && /^https:\/\/(x\.com|twitter\.com)\//i.test(activeTab.url);
 
   if (isXTab && typeof activeTab?.id === 'number' && chrome.tabs?.sendMessage) {
     const msg: BackgroundToContentMessage = {

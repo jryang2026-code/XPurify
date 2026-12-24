@@ -1,4 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+import { isCircuitBreakerActive } from '@shared/storage';
+import type {
+  BatchExecutionState,
+  CircuitBreakerState,
+  NativeActionPreference,
+  SafetyConfig,
+  StagingQueueItem,
+} from '@shared/types';
+import { AuthorAvatar, EmptyState, ProbabilityPill, ReasonBadge } from '@ui/shared/components';
+import {
+  buildProfileUrl,
+  formatCountdown,
+  formatRelativeTime,
+  openExternalUrl,
+} from '@ui/shared/runtime';
+import type { MutationOutcome } from '@ui/shared/useDashboard';
 import {
   Ban,
   CheckSquare,
@@ -14,27 +29,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { isCircuitBreakerActive } from '@shared/storage';
-import type {
-  BatchExecutionState,
-  CircuitBreakerState,
-  NativeActionPreference,
-  SafetyConfig,
-  StagingQueueItem,
-} from '@shared/types';
-import {
-  AuthorAvatar,
-  EmptyState,
-  ProbabilityPill,
-  ReasonBadge,
-} from '@ui/shared/components';
-import {
-  buildProfileUrl,
-  formatCountdown,
-  formatRelativeTime,
-  openExternalUrl,
-} from '@ui/shared/runtime';
-import type { MutationOutcome } from '@ui/shared/useDashboard';
+import { useEffect, useMemo, useState } from 'react';
 
 interface StagingQueueTabProps {
   items: StagingQueueItem[];
@@ -63,10 +58,7 @@ interface StagingQueueTabProps {
   onNotify: (tone: 'success' | 'error' | 'info' | 'warning', text: string) => void;
 }
 
-const STATUS_BADGE: Record<
-  StagingQueueItem['status'],
-  { label: string; cls: string }
-> = {
+const STATUS_BADGE: Record<StagingQueueItem['status'], { label: string; cls: string }> = {
   pending: { label: '待审核', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
   in_progress: { label: '执行中', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
   blocked: { label: '已拉黑', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30' },
@@ -131,8 +123,7 @@ export function StagingQueueTab({
     return next;
   }, [selectedHandles, actionableItems]);
 
-  const allSelected =
-    actionableItems.length > 0 && validSelected.length === actionableItems.length;
+  const allSelected = actionableItems.length > 0 && validSelected.length === actionableItems.length;
 
   const toggleSelect = (handleLower: string) => {
     setSelectedHandles((prev) => {
@@ -170,10 +161,7 @@ export function StagingQueueTab({
     }
   };
 
-  const handleSingle = async (
-    item: StagingQueueItem,
-    actionType: NativeActionPreference,
-  ) => {
+  const handleSingle = async (item: StagingQueueItem, actionType: NativeActionPreference) => {
     setBusyHandle(item.handleLower);
     const res = await onExecuteSingle(item.handle, actionType, item.sourceTweetId);
     setBusyHandle(null);
@@ -214,7 +202,10 @@ export function StagingQueueTab({
     }
   };
 
-  const dailyPct = Math.min(100, Math.round((batchState.actionsToday / safety.dailyBlockLimit) * 100));
+  const dailyPct = Math.min(
+    100,
+    Math.round((batchState.actionsToday / safety.dailyBlockLimit) * 100),
+  );
   const win15Pct = Math.min(
     100,
     Math.round((batchState.actionsLast15Min / safety.window15MinLimit) * 100),
@@ -255,11 +246,7 @@ export function StagingQueueTab({
             <span className="text-slate-600">·</span>
             <span>
               15分钟{' '}
-              <strong
-                className={
-                  win15Pct >= 80 ? 'text-amber-300' : 'text-slate-100'
-                }
-              >
+              <strong className={win15Pct >= 80 ? 'text-amber-300' : 'text-slate-100'}>
                 {batchState.actionsLast15Min}/{safety.window15MinLimit}
               </strong>
             </span>
@@ -407,9 +394,7 @@ export function StagingQueueTab({
             type="button"
             data-testid="btn-batch-block"
             title="批量执行 X 原生拉黑（遵守安全间隔与限额保护）"
-            disabled={
-              batchBusy || batchActive || breakerActive || targetHandles.length === 0
-            }
+            disabled={batchBusy || batchActive || breakerActive || targetHandles.length === 0}
             onClick={() => void handleStartBatch('block')}
             className="inline-flex cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/35 bg-rose-500/15 px-1.5 py-1.5 text-[11px] font-medium text-rose-200 transition hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -421,9 +406,7 @@ export function StagingQueueTab({
             type="button"
             data-testid="btn-batch-mute"
             title="批量执行 X 原生静音 Mute（遵守安全间隔保护）"
-            disabled={
-              batchBusy || batchActive || breakerActive || targetHandles.length === 0
-            }
+            disabled={batchBusy || batchActive || breakerActive || targetHandles.length === 0}
             onClick={() => void handleStartBatch('mute')}
             className="inline-flex cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/35 bg-amber-500/15 px-1.5 py-1.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -539,9 +522,7 @@ export function StagingQueueTab({
                     ) : null}
 
                     {item.lastError ? (
-                      <p className="mt-1.5 text-[11px] text-rose-300">
-                        上次失败：{item.lastError}
-                      </p>
+                      <p className="mt-1.5 text-[11px] text-rose-300">上次失败：{item.lastError}</p>
                     ) : null}
                   </div>
                 </div>

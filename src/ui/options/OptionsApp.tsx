@@ -1,27 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  AlertCircle,
-  Database,
-  KeyRound,
-  Sparkles,
-} from 'lucide-react';
-import {
-  DEFAULT_CIRCUIT_BREAKER_STATE,
-  XP_STORAGE_KEYS,
-} from '@shared/constants';
+import { DEFAULT_CIRCUIT_BREAKER_STATE, XP_STORAGE_KEYS } from '@shared/constants';
 import { mergeSettingsPatch, sanitizeSettings } from '@shared/storage';
-import type {
-  CircuitBreakerState,
-  DeepPartial,
-  ExtensionSettings,
-} from '@shared/types';
-import {
-  BrandMark,
-  ToastBanner,
-  ToggleSwitch,
-  type ToastMessage,
-} from '@ui/shared/components';
+import type { CircuitBreakerState, DeepPartial, ExtensionSettings } from '@shared/types';
+import { BrandMark, ToastBanner, type ToastMessage, ToggleSwitch } from '@ui/shared/components';
 import { sendRuntimeMessage, subscribeBroadcastEvents } from '@ui/shared/runtime';
+import { AlertCircle, Database, KeyRound, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiModelSection } from './ApiModelSection';
 import { ListsAndDataSection } from './ListsAndDataSection';
 import { StrategySection } from './StrategySection';
@@ -36,7 +19,12 @@ const NAV_ITEMS: ReadonlyArray<{
 }> = [
   { id: 'strategy', label: '净化策略', desc: '强度档位 · 静默灰阶 · 自定义规则', icon: Sparkles },
   { id: 'api', label: 'API 与模型', desc: 'BYOK Key · 配额层 · 高级参数', icon: KeyRound },
-  { id: 'lists_data', label: '名单与数据', desc: '扫描范围 · 名单 · 导入/导出 · 风控', icon: Database },
+  {
+    id: 'lists_data',
+    label: '名单与数据',
+    desc: '扫描范围 · 名单 · 导入/导出 · 风控',
+    icon: Database,
+  },
 ];
 
 export function OptionsApp() {
@@ -222,7 +210,8 @@ export function OptionsApp() {
           <div className="mt-6 hidden rounded-xl border border-slate-800/80 bg-[#11161D] p-3 text-[11px] text-slate-400 md:block">
             <div className="font-medium text-slate-300">实时生效 · 本地隐私</div>
             <p className="mt-1 leading-relaxed text-[10px] text-slate-500">
-              所有设置更改自动持久化至本地 <code className="text-slate-400">chrome.storage.local</code>
+              所有设置更改自动持久化至本地{' '}
+              <code className="text-slate-400">chrome.storage.local</code>
               ，并即时同步到打开的 X.com 标签页与侧边栏控制台。
             </p>
           </div>
@@ -274,19 +263,11 @@ export function OptionsApp() {
             ) : settings ? (
               <>
                 {activeSection === 'strategy' ? (
-                  <StrategySection
-                    settings={settings}
-                    onPatch={handlePatch}
-                    onNotify={notify}
-                  />
+                  <StrategySection settings={settings} onPatch={handlePatch} onNotify={notify} />
                 ) : null}
 
                 {activeSection === 'api' ? (
-                  <ApiModelSection
-                    settings={settings}
-                    onPatch={handlePatch}
-                    onNotify={notify}
-                  />
+                  <ApiModelSection settings={settings} onPatch={handlePatch} onNotify={notify} />
                 ) : null}
 
                 {activeSection === 'lists_data' ? (

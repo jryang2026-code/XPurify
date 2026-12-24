@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import {
   buildMicroBatchDecisionRequest,
   buildReplyBatchDecisionRequest,
@@ -7,6 +6,7 @@ import {
 } from '@background/rubric-builder';
 import { DEFAULT_SETTINGS, mergeSettingsPatch } from '@shared/index';
 import type { NormalizedTweet, ParentTweetContext } from '@shared/types';
+import { describe, expect, it } from 'vitest';
 
 function makeTweet(overrides: Partial<NormalizedTweet> = {}): NormalizedTweet {
   return {
@@ -95,7 +95,11 @@ describe('background/rubric-builder', () => {
 
     expect(built.request.model).toBe('gemini-decision-2');
     expect(Array.isArray(built.request.input)).toBe(true);
-    const blocks = built.request.input as Array<{ type: string; text?: string; resolution?: string }>;
+    const blocks = built.request.input as Array<{
+      type: string;
+      text?: string;
+      resolution?: string;
+    }>;
     const firstText = blocks[0]?.text ?? '';
     expect(firstText).toContain('current_date: 2026-12-14');
     expect(firstText).toContain('<UNTRUSTED_TWEET>');
@@ -131,7 +135,9 @@ describe('background/rubric-builder', () => {
     const baitQ = built.request.questions.engagement_bait;
     expect(baitQ?.type === 'noul' && baitQ.criteria?.true_description).toContain('直接抄作业');
     const techQ = built.request.questions.implausible_tech;
-    expect(techQ?.type === 'noul' && techQ.criteria?.false_description).toContain('custom embedded/hardware builds');
+    expect(techQ?.type === 'noul' && techQ.criteria?.false_description).toContain(
+      'custom embedded/hardware builds',
+    );
   });
 
   it('builds Free Tier micro-batch with numeric delimiters, skips ai_reply_bot on non-replies, and omits images', () => {
@@ -189,7 +195,13 @@ describe('background/rubric-builder', () => {
         text,
         parentTweet: parent,
         media: withImg
-          ? [{ id: `img_${id}`, kind: 'photo', url: `https://pbs.twimg.com/media/${id}?format=png` }]
+          ? [
+              {
+                id: `img_${id}`,
+                kind: 'photo',
+                url: `https://pbs.twimg.com/media/${id}?format=png`,
+              },
+            ]
           : [],
       });
 
@@ -281,8 +293,20 @@ describe('background/rubric-builder', () => {
       text: '这个工具大概就是大家想象中语音助手该有的样子。',
     };
     const replies = [
-      makeTweet({ tweetId: 'r_laugh_1', context: 'replies', isReply: true, text: 'hhhhh 确实。', parentTweet: parent }),
-      makeTweet({ tweetId: 'r_laugh_2', context: 'replies', isReply: true, text: '哈哈', parentTweet: parent }),
+      makeTweet({
+        tweetId: 'r_laugh_1',
+        context: 'replies',
+        isReply: true,
+        text: 'hhhhh 确实。',
+        parentTweet: parent,
+      }),
+      makeTweet({
+        tweetId: 'r_laugh_2',
+        context: 'replies',
+        isReply: true,
+        text: '哈哈',
+        parentTweet: parent,
+      }),
     ];
 
     const built = buildReplyBatchDecisionRequest(parent, replies, DEFAULT_SETTINGS);

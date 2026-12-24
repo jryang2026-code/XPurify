@@ -1,4 +1,6 @@
-import { useMemo } from 'react';
+import type { DailyUsageStats, TweetEvaluationResult } from '@shared/types';
+import { SectionCard } from '@ui/shared/components';
+import { formatTokens, formatUsd } from '@ui/shared/runtime';
 import {
   BarChart3,
   Bot,
@@ -10,9 +12,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import type { DailyUsageStats, TweetEvaluationResult } from '@shared/types';
-import { SectionCard } from '@ui/shared/components';
-import { formatTokens, formatUsd } from '@ui/shared/runtime';
+import { useMemo } from 'react';
 
 interface StatsAndCostTabProps {
   todayStats: DailyUsageStats;
@@ -20,16 +20,10 @@ interface StatsAndCostTabProps {
   recentHidden: TweetEvaluationResult[];
 }
 
-export function StatsAndCostTab({
-  todayStats,
-  recentStats,
-  recentHidden,
-}: StatsAndCostTabProps) {
-  const todayEvaluated =
-    todayStats.stage1Calls + todayStats.cacheHits + todayStats.localMuteHits;
+export function StatsAndCostTab({ todayStats, recentStats, recentHidden }: StatsAndCostTabProps) {
+  const todayEvaluated = todayStats.stage1Calls + todayStats.cacheHits + todayStats.localMuteHits;
   const todaySavedCalls = todayStats.cacheHits + todayStats.localMuteHits;
-  const savedRatio =
-    todayEvaluated > 0 ? Math.round((todaySavedCalls / todayEvaluated) * 100) : 0;
+  const savedRatio = todayEvaluated > 0 ? Math.round((todaySavedCalls / todayEvaluated) * 100) : 0;
 
   const aiBotsCaught = useMemo(
     () =>
@@ -43,9 +37,7 @@ export function StatsAndCostTab({
 
   const totalTokensToday = todayStats.textInputTokens + todayStats.imageInputTokens;
   const textSharePct =
-    totalTokensToday > 0
-      ? Math.round((todayStats.textInputTokens / totalTokensToday) * 100)
-      : 100;
+    totalTokensToday > 0 ? Math.round((todayStats.textInputTokens / totalTokensToday) * 100) : 100;
   const imageSharePct = totalTokensToday > 0 ? 100 - textSharePct : 0;
 
   const sevenDaySeries = useMemo(() => {
@@ -231,7 +223,7 @@ export function StatsAndCostTab({
         }
       >
         {/* Mini Bar Chart */}
-        <div className="flex h-24 items-end gap-1.5 pt-2" aria-label="近7天净化数量趋势">
+        <div role="img" className="flex h-24 items-end gap-1.5 pt-2" aria-label="近7天净化数量趋势">
           {sevenDaySeries.map((day) => {
             const pct = Math.max(6, Math.round((day.hiddenTweets / maxDailyHidden) * 100));
             const shortDate = day.date.slice(5);

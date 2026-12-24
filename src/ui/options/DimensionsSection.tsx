@@ -1,4 +1,3 @@
-import { SlidersHorizontal, Sparkles } from 'lucide-react';
 import { DIMENSION_METADATA, NEGATIVE_DIMENSION_IDS } from '@shared/constants';
 import type {
   DeepPartial,
@@ -6,13 +5,9 @@ import type {
   ExtensionSettings,
   NegativeDimensionId,
 } from '@shared/types';
-import {
-  ProbabilityPill,
-  ReasonBadge,
-  SectionCard,
-  ToggleSwitch,
-} from '@ui/shared/components';
+import { ProbabilityPill, ReasonBadge, SectionCard, ToggleSwitch } from '@ui/shared/components';
 import { formatPercent } from '@ui/shared/runtime';
+import { SlidersHorizontal, Sparkles } from 'lucide-react';
 
 interface DimensionsSectionProps {
   settings: ExtensionSettings;
@@ -141,7 +136,8 @@ export function DimensionsSection({ settings, onPatch }: DimensionsSectionProps)
                     </p>
                     {dimId === 'ai_reply_bot' ? (
                       <p className="mt-1 rounded-md border border-purple-500/25 bg-purple-950/25 px-2 py-1 text-[10px] leading-relaxed text-purple-200/90">
-                        v0.2 精细策略：仅在推文回复区生效 · 自动豁免人类玩梗、表情图/GIF 与楼主互动回复 · 仅累犯或 ≥92% 超高置信度才自动送入待拉黑队列
+                        v0.2 精细策略：仅在推文回复区生效 · 自动豁免人类玩梗、表情图/GIF
+                        与楼主互动回复 · 仅累犯或 ≥92% 超高置信度才自动送入待拉黑队列
                       </p>
                     ) : null}
                   </div>

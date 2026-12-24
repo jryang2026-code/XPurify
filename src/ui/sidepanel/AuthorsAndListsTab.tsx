@@ -1,17 +1,3 @@
-import { useState, type FormEvent } from 'react';
-import {
-  ClipboardList,
-  Eye,
-  EyeOff,
-  Flame,
-  Plus,
-  ShieldAlert,
-  ShieldPlus,
-  Sparkles,
-  UserCheck,
-  Users,
-  X,
-} from 'lucide-react';
 import { normalizeHandle } from '@shared/storage';
 import type {
   ActionAuditEntry,
@@ -25,15 +11,37 @@ import type {
 import { AuthorAvatar, EmptyState, SectionCard } from '@ui/shared/components';
 import { formatClockTime, formatRelativeTime } from '@ui/shared/runtime';
 import type { MutationOutcome } from '@ui/shared/useDashboard';
+import {
+  ClipboardList,
+  Eye,
+  EyeOff,
+  Flame,
+  Plus,
+  ShieldAlert,
+  ShieldPlus,
+  Sparkles,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import { type FormEvent, useState } from 'react';
 
 interface AuthorsAndListsTabProps {
   settings: ExtensionSettings;
   repeatOffenders: AuthorReputation[];
   auditLog: ActionAuditEntry[];
   onStage: (item: StageAuthorInput) => Promise<MutationOutcome>;
-  onTrust: (input: { handle: string; displayName?: string; userId?: string }) => Promise<MutationOutcome>;
+  onTrust: (input: {
+    handle: string;
+    displayName?: string;
+    userId?: string;
+  }) => Promise<MutationOutcome>;
   onUntrust: (handle: string) => Promise<MutationOutcome>;
-  onLocalMute: (input: { handle: string; displayName?: string; reason?: string }) => Promise<MutationOutcome>;
+  onLocalMute: (input: {
+    handle: string;
+    displayName?: string;
+    reason?: string;
+  }) => Promise<MutationOutcome>;
   onLocalUnmute: (handle: string) => Promise<MutationOutcome>;
   onUpdateSettings: (patch: DeepPartial<ExtensionSettings>) => Promise<MutationOutcome>;
   onNotify: (tone: 'success' | 'error' | 'info' | 'warning', text: string) => void;
@@ -46,18 +54,39 @@ const AUDIT_ACTION_LABELS: Record<AuditActionType, { label: string; tone: string
   native_mute: { label: '原生静音', tone: 'text-amber-300 bg-amber-500/15 border-amber-500/30' },
   native_unblock: { label: '取消拉黑', tone: 'text-slate-300 bg-slate-700/40 border-slate-600/40' },
   local_mute: { label: '本地屏蔽', tone: 'text-sky-300 bg-sky-500/15 border-sky-500/30' },
-  local_unmute: { label: '取消本地屏蔽', tone: 'text-slate-300 bg-slate-700/40 border-slate-600/40' },
-  trust_whitelist: { label: '加入白名单', tone: 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30' },
-  untrust_whitelist: { label: '移出白名单', tone: 'text-slate-300 bg-slate-700/40 border-slate-600/40' },
-  stage_enqueue: { label: '入待拉黑队列', tone: 'text-purple-300 bg-purple-500/15 border-purple-500/30' },
+  local_unmute: {
+    label: '取消本地屏蔽',
+    tone: 'text-slate-300 bg-slate-700/40 border-slate-600/40',
+  },
+  trust_whitelist: {
+    label: '加入白名单',
+    tone: 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30',
+  },
+  untrust_whitelist: {
+    label: '移出白名单',
+    tone: 'text-slate-300 bg-slate-700/40 border-slate-600/40',
+  },
+  stage_enqueue: {
+    label: '入待拉黑队列',
+    tone: 'text-purple-300 bg-purple-500/15 border-purple-500/30',
+  },
   stage_dismiss: { label: '忽略队列项', tone: 'text-slate-400 bg-slate-800 border-slate-700' },
-  circuit_breaker_trip: { label: '触发风控熔断', tone: 'text-rose-200 bg-rose-600/25 border-rose-500/40' },
-  circuit_breaker_reset: { label: '解除风控熔断', tone: 'text-emerald-200 bg-emerald-600/20 border-emerald-500/40' },
+  circuit_breaker_trip: {
+    label: '触发风控熔断',
+    tone: 'text-rose-200 bg-rose-600/25 border-rose-500/40',
+  },
+  circuit_breaker_reset: {
+    label: '解除风控熔断',
+    tone: 'text-emerald-200 bg-emerald-600/20 border-emerald-500/40',
+  },
 };
 
 const METHOD_BADGES: Record<ActionExecutionMethod, { label: string; cls: string }> = {
   dom_visible: { label: '页面菜单', cls: 'bg-sky-500/12 text-sky-300 border-sky-500/30' },
-  dom_helper_tab: { label: '主页标签页', cls: 'bg-purple-500/12 text-purple-300 border-purple-500/30' },
+  dom_helper_tab: {
+    label: '主页标签页',
+    cls: 'bg-purple-500/12 text-purple-300 border-purple-500/30',
+  },
   local_only: { label: '本地', cls: 'bg-slate-700/50 text-slate-300 border-slate-600/50' },
   system: { label: '系统', cls: 'bg-slate-800 text-slate-400 border-slate-700' },
 };
@@ -181,8 +210,7 @@ export function AuthorsAndListsTab({
         ) : (
           <div className="space-y-2">
             {repeatOffenders.map((author) => {
-              const isLocalMuted =
-                author.autoLocalMuted || localMuteSet.has(author.handleLower);
+              const isLocalMuted = author.autoLocalMuted || localMuteSet.has(author.handleLower);
               const isBusy = busyKey === author.handleLower;
 
               return (
@@ -235,9 +263,9 @@ export function AuthorsAndListsTab({
 
                       {author.sampleReasons.length > 0 ? (
                         <div className="mt-1.5 flex flex-wrap gap-1">
-                          {author.sampleReasons.slice(0, 3).map((reason, idx) => (
+                          {author.sampleReasons.slice(0, 3).map((reason) => (
                             <span
-                              key={`${author.handleLower}-r-${idx}`}
+                              key={`${author.handleLower}-r-${reason}`}
                               className="rounded bg-slate-800/80 px-1.5 py-0.5 text-[10px] text-slate-400"
                             >
                               {reason}
@@ -257,14 +285,16 @@ export function AuthorsAndListsTab({
                               displayName: author.displayName,
                               userId: author.userId,
                               avatarUrl: author.avatarUrl,
-                              reason: author.sampleReasons[0] || `高频累犯 (${author.flaggedCount}次)`,
+                              reason:
+                                author.sampleReasons[0] || `高频累犯 (${author.flaggedCount}次)`,
                               confidence: 0.9,
                               sourceTweetId: author.lastTweetId || `rep_${author.handleLower}`,
                               sourceTweetSnippet: author.sampleReasons.join(' · '),
                               flaggedCount: author.flaggedCount,
                             });
                             setBusyKey(null);
-                            if (res.ok) onNotify('success', `已将 @${author.handle} 送入待拉黑队列`);
+                            if (res.ok)
+                              onNotify('success', `已将 @${author.handle} 送入待拉黑队列`);
                             else onNotify('error', res.error || '入队列失败');
                           }}
                           className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/12 px-2 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/22"

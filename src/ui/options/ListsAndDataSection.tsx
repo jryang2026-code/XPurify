@@ -1,16 +1,8 @@
-import { useState } from 'react';
-import { BellOff, ChevronRight } from 'lucide-react';
 import { isCircuitBreakerActive } from '@shared/storage';
-import type {
-  CircuitBreakerState,
-  DeepPartial,
-  ExtensionSettings,
-} from '@shared/types';
-import {
-  CircuitBreakerBanner,
-  SectionCard,
-  ToggleSwitch,
-} from '@ui/shared/components';
+import type { CircuitBreakerState, DeepPartial, ExtensionSettings } from '@shared/types';
+import { CircuitBreakerBanner, SectionCard, ToggleSwitch } from '@ui/shared/components';
+import { BellOff, ChevronRight } from 'lucide-react';
+import { useState } from 'react';
 import { DataMaintenanceSection } from './DataMaintenanceSection';
 import { SafetyEscalationSection } from './SafetyEscalationSection';
 import { ScopeDisplaySection } from './ScopeDisplaySection';
@@ -90,9 +82,7 @@ export function ListsAndDataSection({
 
           <div className="flex items-center justify-between gap-3 px-3.5 py-3">
             <div>
-              <div className="text-xs font-medium text-slate-100">
-                工具栏图标显示待拉黑红点数字
-              </div>
+              <div className="text-xs font-medium text-slate-100">工具栏图标显示待拉黑红点数字</div>
               <div className="mt-0.5 text-[11px] text-slate-400">
                 默认关闭以减少红点打扰，熔断异常仍会以红色“!”提醒
               </div>

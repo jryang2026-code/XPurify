@@ -98,11 +98,11 @@ function sampleIconPixel(u, v) {
   }
 
   // Background deep navy-indigo gradient
-  const gradT = clamp01((u * 0.55 + v * 0.45));
+  const gradT = clamp01(u * 0.55 + v * 0.45);
   let cr = lerp(15, 22, gradT);
   let cg = lerp(23, 33, gradT);
   let cb = lerp(42, 62, gradT);
-  let ca = badgeDist <= 0 ? 1 : clamp01(1 - badgeDist / 0.02);
+  const ca = badgeDist <= 0 ? 1 : clamp01(1 - badgeDist / 0.02);
 
   // Subtle cyan-violet radial glow near center
   const radial = clamp01(1 - Math.hypot(x * 0.9, y * 0.9) / 0.95);

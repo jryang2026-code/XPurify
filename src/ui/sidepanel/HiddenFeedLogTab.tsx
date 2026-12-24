@@ -1,4 +1,19 @@
-import { useMemo, useState } from 'react';
+import { FACT_CHECK_VERDICT_LABELS_ZH } from '@shared/constants';
+import type {
+  FactCheckResult,
+  NormalizedTweet,
+  StageAuthorInput,
+  TweetEvaluationResult,
+} from '@shared/types';
+import { EmptyState, ProbabilityPill, ReasonBadge } from '@ui/shared/components';
+import {
+  formatRelativeTime,
+  formatUsd,
+  isSafeHttpUrl,
+  openExternalUrl,
+  scrollToTweetOrOpen,
+} from '@ui/shared/runtime';
+import type { MutationOutcome } from '@ui/shared/useDashboard';
 import {
   AlertTriangle,
   ChevronDown,
@@ -13,26 +28,7 @@ import {
   Sparkles,
   UserCheck,
 } from 'lucide-react';
-import { FACT_CHECK_VERDICT_LABELS_ZH } from '@shared/constants';
-import type {
-  FactCheckResult,
-  NormalizedTweet,
-  StageAuthorInput,
-  TweetEvaluationResult,
-} from '@shared/types';
-import {
-  EmptyState,
-  ProbabilityPill,
-  ReasonBadge,
-} from '@ui/shared/components';
-import {
-  formatRelativeTime,
-  formatUsd,
-  isSafeHttpUrl,
-  openExternalUrl,
-  scrollToTweetOrOpen,
-} from '@ui/shared/runtime';
-import type { MutationOutcome } from '@ui/shared/useDashboard';
+import { useMemo, useState } from 'react';
 
 interface HiddenFeedLogTabProps {
   hiddenTweets: TweetEvaluationResult[];
@@ -101,8 +97,7 @@ function matchesFilter(tweet: TweetEvaluationResult, filter: LogFilterId): boole
     );
   }
   return (
-    tweet.primaryDimensionId === filter ||
-    tweet.scores.some((s) => s.id === filter && s.triggered)
+    tweet.primaryDimensionId === filter || tweet.scores.some((s) => s.id === filter && s.triggered)
   );
 }
 
@@ -261,9 +256,8 @@ export function HiddenFeedLogTab({
   return (
     <div className="space-y-3" data-testid="tab-hidden-log">
       {/* 2-Pill Mode Toggle: Hidden Only vs All Scanned Records */}
-      <div
-        className="grid grid-cols-2 gap-1 rounded-xl border border-slate-800/90 bg-[#11161D] p-1"
-        role="group"
+      <fieldset
+        className="m-0 grid min-w-0 grid-cols-2 gap-1 rounded-xl border border-slate-800/90 bg-[#11161D] p-1"
         aria-label="切换净化日志范围"
       >
         <button
@@ -290,10 +284,13 @@ export function HiddenFeedLogTab({
         >
           全部扫描记录 ({allEvaluations.length})
         </button>
-      </div>
+      </fieldset>
 
       {/* Filter Chips */}
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="按净化维度筛选">
+      <fieldset
+        className="m-0 flex min-w-0 flex-wrap gap-1.5 border-0 p-0"
+        aria-label="按净化维度筛选"
+      >
         {FILTER_CHIPS.map((chip) => {
           const active = activeFilter === chip.id;
           return (
@@ -311,7 +308,7 @@ export function HiddenFeedLogTab({
             </button>
           );
         })}
-      </div>
+      </fieldset>
 
       {/* Feed List */}
       {filtered.length === 0 ? (
@@ -470,11 +467,7 @@ export function HiddenFeedLogTab({
                   ) : null}
 
                   {!isPromotedAd && typeof builderScore === 'number' ? (
-                    <ProbabilityPill
-                      label="真工程师"
-                      probability={builderScore}
-                      tone="emerald"
-                    />
+                    <ProbabilityPill label="真工程师" probability={builderScore} tone="emerald" />
                   ) : null}
 
                   {!isPromotedAd && ev.escalatedAuthor ? (
@@ -496,149 +489,154 @@ export function HiddenFeedLogTab({
                 ) : null}
 
                 {/* Inline Expandable Fact-Check Result */}
-                {fc ? (
-                  (() => {
-                    const isFcError = Boolean(fc.errorMessage);
-                    const groundingChips = isFcError ? [] : extractSafeGroundingChips(fc);
-                    return (
-                      <div
-                        data-testid={`fact-check-result-${ev.tweetId}`}
-                        data-status={isFcError ? 'error' : 'loaded'}
-                        className={`rounded-lg border p-2.5 text-[11px] ${
-                          isFcError
-                            ? 'border-rose-500/40 bg-rose-950/35'
-                            : 'border-sky-500/30 bg-[#0B0F14]/90'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedFc((prev) => ({ ...prev, [ev.tweetId]: !isFcExpanded }))
-                          }
-                          className="flex w-full cursor-pointer items-center justify-between gap-2"
+                {fc
+                  ? (() => {
+                      const isFcError = Boolean(fc.errorMessage);
+                      const groundingChips = isFcError ? [] : extractSafeGroundingChips(fc);
+                      return (
+                        <div
+                          data-testid={`fact-check-result-${ev.tweetId}`}
+                          data-status={isFcError ? 'error' : 'loaded'}
+                          className={`rounded-lg border p-2.5 text-[11px] ${
+                            isFcError
+                              ? 'border-rose-500/40 bg-rose-950/35'
+                              : 'border-sky-500/30 bg-[#0B0F14]/90'
+                          }`}
                         >
-                          <div className="flex items-center gap-1.5">
-                            {isFcError ? (
-                              <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
-                            ) : (
-                              <Sparkles className="h-3.5 w-3.5 text-[#1D9BF0]" />
-                            )}
-                            <span
-                              className={`font-semibold ${
-                                isFcError ? 'text-rose-100' : 'text-slate-100'
-                              }`}
-                            >
-                              {isFcError ? '联网核查失败' : '联网核查结论'}
-                            </span>
-                            {!isFcError ? (
-                              <span
-                                className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${VERDICT_TONES[fc.verdict] ?? VERDICT_TONES.unverifiable}`}
-                              >
-                                {fc.verdictLabelZh ||
-                                  FACT_CHECK_VERDICT_LABELS_ZH[fc.verdict] ||
-                                  '核查结论'}
-                              </span>
-                            ) : null}
-                          </div>
-                          {isFcExpanded ? (
-                            <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
-                          ) : (
-                            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-                          )}
-                        </button>
-
-                        {isFcExpanded ? (
-                          <div
-                            className={`mt-2 space-y-2 border-t pt-2 ${
-                              isFcError ? 'border-rose-500/25' : 'border-slate-800/80'
-                            }`}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedFc((prev) => ({ ...prev, [ev.tweetId]: !isFcExpanded }))
+                            }
+                            className="flex w-full cursor-pointer items-center justify-between gap-2"
                           >
-                            <p
-                              className={`leading-relaxed ${
-                                isFcError ? 'text-rose-200' : 'text-slate-200'
+                            <div className="flex items-center gap-1.5">
+                              {isFcError ? (
+                                <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
+                              ) : (
+                                <Sparkles className="h-3.5 w-3.5 text-[#1D9BF0]" />
+                              )}
+                              <span
+                                className={`font-semibold ${
+                                  isFcError ? 'text-rose-100' : 'text-slate-100'
+                                }`}
+                              >
+                                {isFcError ? '联网核查失败' : '联网核查结论'}
+                              </span>
+                              {!isFcError ? (
+                                <span
+                                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${VERDICT_TONES[fc.verdict] ?? VERDICT_TONES.unverifiable}`}
+                                >
+                                  {fc.verdictLabelZh ||
+                                    FACT_CHECK_VERDICT_LABELS_ZH[fc.verdict] ||
+                                    '核查结论'}
+                                </span>
+                              ) : null}
+                            </div>
+                            {isFcExpanded ? (
+                              <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                            )}
+                          </button>
+
+                          {isFcExpanded ? (
+                            <div
+                              className={`mt-2 space-y-2 border-t pt-2 ${
+                                isFcError ? 'border-rose-500/25' : 'border-slate-800/80'
                               }`}
                             >
-                              {fc.summaryZh || fc.errorMessage}
-                            </p>
-                            {isFcError && fc.summaryZh && fc.errorMessage && fc.errorMessage !== fc.summaryZh ? (
-                              <p className="text-[10px] text-rose-300/80">{fc.errorMessage}</p>
-                            ) : null}
-                            {!isFcError && fc.timelineNoteZh ? (
-                              <p className="rounded bg-slate-900/90 px-2 py-1 text-[10px] text-amber-200/90">
-                                时间线核验：{fc.timelineNoteZh}
+                              <p
+                                className={`leading-relaxed ${
+                                  isFcError ? 'text-rose-200' : 'text-slate-200'
+                                }`}
+                              >
+                                {fc.summaryZh || fc.errorMessage}
                               </p>
-                            ) : null}
+                              {isFcError &&
+                              fc.summaryZh &&
+                              fc.errorMessage &&
+                              fc.errorMessage !== fc.summaryZh ? (
+                                <p className="text-[10px] text-rose-300/80">{fc.errorMessage}</p>
+                              ) : null}
+                              {!isFcError && fc.timelineNoteZh ? (
+                                <p className="rounded bg-slate-900/90 px-2 py-1 text-[10px] text-amber-200/90">
+                                  时间线核验：{fc.timelineNoteZh}
+                                </p>
+                              ) : null}
 
-                            {!isFcError && fc.citations.length > 0 ? (
-                              <div className="space-y-1">
-                                <div className="text-[10px] font-medium text-slate-400">
-                                  核查来源 ({fc.citations.length})
+                              {!isFcError && fc.citations.length > 0 ? (
+                                <div className="space-y-1">
+                                  <div className="text-[10px] font-medium text-slate-400">
+                                    核查来源 ({fc.citations.length})
+                                  </div>
+                                  <ul className="space-y-1">
+                                    {fc.citations.map((cite) => (
+                                      <li key={`${cite.url}-${cite.title ?? ''}`}>
+                                        <button
+                                          type="button"
+                                          onClick={() => openExternalUrl(cite.url)}
+                                          className="inline-flex max-w-full cursor-pointer items-center gap-1 text-left text-[11px] text-[#1D9BF0] hover:underline"
+                                        >
+                                          <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                          <span className="truncate">{cite.title || cite.url}</span>
+                                        </button>
+                                      </li>
+                                    ))}
+                                  </ul>
                                 </div>
-                                <ul className="space-y-1">
-                                  {fc.citations.map((cite, idx) => (
-                                    <li key={`${cite.url}-${idx}`}>
+                              ) : null}
+
+                              {!isFcError && groundingChips.length > 0 ? (
+                                <div
+                                  className="space-y-1"
+                                  data-testid={`grounding-chips-${ev.tweetId}`}
+                                >
+                                  <div className="text-[10px] font-medium text-slate-400">
+                                    Google 搜索建议
+                                  </div>
+                                  <div className="flex flex-wrap gap-1">
+                                    {groundingChips.map((chip) => (
                                       <button
+                                        key={`${chip.url}-${chip.label}`}
                                         type="button"
-                                        onClick={() => openExternalUrl(cite.url)}
-                                        className="inline-flex max-w-full cursor-pointer items-center gap-1 text-left text-[11px] text-[#1D9BF0] hover:underline"
+                                        onClick={() => openExternalUrl(chip.url)}
+                                        className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border border-slate-700/90 bg-slate-800/80 px-2 py-0.5 text-[10px] text-slate-200 hover:border-[#1D9BF0]/50 hover:text-sky-200"
                                       >
-                                        <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                                        <span className="truncate">{cite.title || cite.url}</span>
+                                        <Search className="h-2.5 w-2.5 shrink-0 text-[#1D9BF0]" />
+                                        <span className="truncate">{chip.label}</span>
                                       </button>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            ) : null}
-
-                            {!isFcError && groundingChips.length > 0 ? (
-                              <div
-                                className="space-y-1"
-                                data-testid={`grounding-chips-${ev.tweetId}`}
-                              >
-                                <div className="text-[10px] font-medium text-slate-400">
-                                  Google 搜索建议
+                                    ))}
+                                  </div>
                                 </div>
-                                <div className="flex flex-wrap gap-1">
-                                  {groundingChips.map((chip, idx) => (
-                                    <button
-                                      key={`${chip.url}-${idx}`}
-                                      type="button"
-                                      onClick={() => openExternalUrl(chip.url)}
-                                      className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border border-slate-700/90 bg-slate-800/80 px-2 py-0.5 text-[10px] text-slate-200 hover:border-[#1D9BF0]/50 hover:text-sky-200"
-                                    >
-                                      <Search className="h-2.5 w-2.5 shrink-0 text-[#1D9BF0]" />
-                                      <span className="truncate">{chip.label}</span>
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            ) : null}
+                              ) : null}
 
-                            <div className="xp-tabular flex items-center justify-between gap-2 pt-0.5 text-[10px] text-slate-500">
-                              <div className="flex items-center gap-2">
-                                <span>模型：{fc.modelUsed}</span>
-                                {!isFcError && typeof fc.estimatedCostUsd === 'number' ? (
-                                  <span>费用：{formatUsd(fc.estimatedCostUsd)}</span>
-                                ) : null}
+                              <div className="xp-tabular flex items-center justify-between gap-2 pt-0.5 text-[10px] text-slate-500">
+                                <div className="flex items-center gap-2">
+                                  <span>模型：{fc.modelUsed}</span>
+                                  {!isFcError && typeof fc.estimatedCostUsd === 'number' ? (
+                                    <span>费用：{formatUsd(fc.estimatedCostUsd)}</span>
+                                  ) : null}
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={isChecking}
+                                  data-testid={`btn-retry-fact-check-${ev.tweetId}`}
+                                  onClick={() => void handleFactCheck(ev, true)}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-200 hover:border-sky-500/40 hover:text-sky-200 disabled:opacity-50"
+                                >
+                                  <RefreshCw
+                                    className={`h-2.5 w-2.5 ${isChecking ? 'animate-spin' : ''}`}
+                                  />
+                                  <span>重新核查</span>
+                                </button>
                               </div>
-                              <button
-                                type="button"
-                                disabled={isChecking}
-                                data-testid={`btn-retry-fact-check-${ev.tweetId}`}
-                                onClick={() => void handleFactCheck(ev, true)}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-200 hover:border-sky-500/40 hover:text-sky-200 disabled:opacity-50"
-                              >
-                                <RefreshCw className={`h-2.5 w-2.5 ${isChecking ? 'animate-spin' : ''}`} />
-                                <span>重新核查</span>
-                              </button>
                             </div>
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })()
-                ) : null}
+                          ) : null}
+                        </div>
+                      );
+                    })()
+                  : null}
 
                 {/* Action Bar */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">

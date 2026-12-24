@@ -15,13 +15,7 @@ export type DeepPartial<T> = {
 // 1. X / Twitter Normalized Domain Types (Nov 2026 GraphQL + DOM Fallback)
 // ----------------------------------------------------------------------------
 
-export type TweetContext =
-  | 'for_you'
-  | 'following'
-  | 'replies'
-  | 'search'
-  | 'profile'
-  | 'unknown';
+export type TweetContext = 'for_you' | 'following' | 'replies' | 'search' | 'profile' | 'unknown';
 
 export type MediaKind = 'photo' | 'video_poster' | 'animated_gif_poster';
 
@@ -311,10 +305,7 @@ export interface DecisionAnswerScore {
   confidence: number;
 }
 
-export type DecisionAnswer =
-  | DecisionAnswerNoul
-  | DecisionAnswerChoice
-  | DecisionAnswerScore;
+export type DecisionAnswer = DecisionAnswerNoul | DecisionAnswerChoice | DecisionAnswerScore;
 
 export interface DecisionsUsage {
   totalInputTokens: number;
@@ -385,11 +376,7 @@ export interface TweetEvaluationResult {
 // 4. Stage-2 On-Demand Fact-Check Types (`POST /v1/interactions`)
 // ----------------------------------------------------------------------------
 
-export type FactCheckVerdict =
-  | 'verified'
-  | 'rehashed_old'
-  | 'exaggerated_false'
-  | 'unverifiable';
+export type FactCheckVerdict = 'verified' | 'rehashed_old' | 'exaggerated_false' | 'unverifiable';
 
 export interface FactCheckCitation {
   title: string;
@@ -438,13 +425,7 @@ export interface AuthorReputation {
 }
 
 export type StagingQueueStatus =
-  | 'pending'
-  | 'in_progress'
-  | 'blocked'
-  | 'muted'
-  | 'local_muted'
-  | 'failed'
-  | 'dismissed';
+  'pending' | 'in_progress' | 'blocked' | 'muted' | 'local_muted' | 'failed' | 'dismissed';
 
 export interface StagingQueueItem {
   handleLower: string;
@@ -503,11 +484,7 @@ export type AuditActionType =
   | 'circuit_breaker_trip'
   | 'circuit_breaker_reset';
 
-export type ActionExecutionMethod =
-  | 'dom_visible'
-  | 'dom_helper_tab'
-  | 'local_only'
-  | 'system';
+export type ActionExecutionMethod = 'dom_visible' | 'dom_helper_tab' | 'local_only' | 'system';
 
 export interface ActionAuditEntry {
   id?: number;
@@ -724,8 +701,7 @@ export interface RuntimeErrorResponse {
 }
 
 export type RuntimeResponse<T extends Record<string, unknown> = Record<string, unknown>> =
-  | ({ ok: true } & T)
-  | RuntimeErrorResponse;
+  ({ ok: true } & T) | RuntimeErrorResponse;
 
 export interface RuntimeMessageResponseMap {
   EVALUATE_TWEETS: {

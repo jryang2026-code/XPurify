@@ -254,11 +254,11 @@ export function buildPrecomputedTweetPayload(
   return payload;
 }
 
-export function makeSafeQuestionKey(
-  rawKey: string,
-  usedKeys: Set<string>,
-): string {
-  let clean = rawKey.replace(/[^A-Za-z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 64);
+export function makeSafeQuestionKey(rawKey: string, usedKeys: Set<string>): string {
+  let clean = rawKey
+    .replace(/[^A-Za-z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .slice(0, 64);
   if (!clean) clean = 'q';
   if (!usedKeys.has(clean)) {
     usedKeys.add(clean);
@@ -316,24 +316,17 @@ function makeBuiltInQuestion(
   };
 }
 
-function makeCustomRuleQuestion(
-  rule: CustomRule,
-  targetPrefix?: string,
-): DecisionNoulQuestion {
-  const instructions = targetPrefix
-    ? `${targetPrefix} ${rule.instruction}`
-    : rule.instruction;
+function makeCustomRuleQuestion(rule: CustomRule, targetPrefix?: string): DecisionNoulQuestion {
+  const instructions = targetPrefix ? `${targetPrefix} ${rule.instruction}` : rule.instruction;
 
   return {
     type: 'noul',
     instructions,
     criteria: {
       true_description:
-        rule.trueDescription ||
-        `The post clearly satisfies the user filter rule "${rule.name}".`,
+        rule.trueDescription || `The post clearly satisfies the user filter rule "${rule.name}".`,
       false_description:
-        rule.falseDescription ||
-        `The post does NOT satisfy the user filter rule "${rule.name}".`,
+        rule.falseDescription || `The post does NOT satisfy the user filter rule "${rule.name}".`,
     },
   };
 }
@@ -404,7 +397,10 @@ export function buildSingleTweetDecisionRequest(
     keyMap[key] = { tweetId: tweet.tweetId, dimensionId: dimId, isCustom: false };
   }
 
-  if (settings.filter.builderProtectionEnabled && settings.filter.dimensions.genuine_builder.enabled) {
+  if (
+    settings.filter.builderProtectionEnabled &&
+    settings.filter.dimensions.genuine_builder.enabled
+  ) {
     const key = makeSafeQuestionKey('genuine_builder', usedKeys);
     questions[key] = makeBuiltInQuestion('genuine_builder');
     keyMap[key] = { tweetId: tweet.tweetId, dimensionId: 'genuine_builder', isCustom: false };
@@ -584,9 +580,7 @@ export function buildReplyBatchDecisionRequest(
       reply.media.length > 0 &&
       reply.text.trim().length < SHORT_VISUAL_REPLY_MAX_TEXT_LEN
     ) {
-      const candidate = reply.media.find(
-        (m) => Boolean(m.url) && /^https?:\/\//i.test(m.url),
-      );
+      const candidate = reply.media.find((m) => Boolean(m.url) && /^https?:\/\//i.test(m.url));
       if (candidate) {
         pendingTextBuffer.push(`Attached media for <UNTRUSTED_REPLY id="${idx}">:\n`);
         flushReplyTextBuffer();

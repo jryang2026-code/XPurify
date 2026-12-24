@@ -1,5 +1,5 @@
+import { type DomBlockerTiming, executeDomAction } from '@content/dom-blocker';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { executeDomAction, type DomBlockerTiming } from '@content/dom-blocker';
 
 const FAST_TIMING: DomBlockerTiming = {
   pollIntervalMs: 5,
@@ -75,17 +75,19 @@ describe('dom-blocker authentic UI execution & safety checks', () => {
     `;
     document.body.appendChild(article);
 
-    article.querySelector<HTMLButtonElement>('[data-testid="caret"]')!.addEventListener('click', () => {
-      const menu = document.createElement('div');
-      menu.setAttribute('role', 'menu');
-      menu.innerHTML = `<div role="menuitem">隐藏 @SpamAcc</div>`;
-      document.body.appendChild(menu);
+    article
+      .querySelector<HTMLButtonElement>('[data-testid="caret"]')!
+      .addEventListener('click', () => {
+        const menu = document.createElement('div');
+        menu.setAttribute('role', 'menu');
+        menu.innerHTML = `<div role="menuitem">隐藏 @SpamAcc</div>`;
+        document.body.appendChild(menu);
 
-      menu.querySelector<HTMLElement>('[role="menuitem"]')!.addEventListener('click', () => {
-        muted = true;
-        menu.remove();
+        menu.querySelector<HTMLElement>('[role="menuitem"]')!.addEventListener('click', () => {
+          muted = true;
+          menu.remove();
+        });
       });
-    });
 
     const result = await executeDomAction(
       { action: 'mute', handle: 'SpamAcc', tweetId: '9002', mode: 'visible_tweet' },
@@ -220,20 +222,22 @@ describe('dom-blocker authentic UI execution & safety checks', () => {
         <button data-testid="caret">More</button>
       </article>
     `;
-    document.querySelector<HTMLButtonElement>('[data-testid="caret"]')!.addEventListener('click', () => {
-      const menu = document.createElement('div');
-      menu.setAttribute('role', 'menu');
-      menu.innerHTML = `<div role="menuitem" data-testid="mute">Mute @RateBot</div>`;
-      document.body.appendChild(menu);
+    document
+      .querySelector<HTMLButtonElement>('[data-testid="caret"]')!
+      .addEventListener('click', () => {
+        const menu = document.createElement('div');
+        menu.setAttribute('role', 'menu');
+        menu.innerHTML = `<div role="menuitem" data-testid="mute">Mute @RateBot</div>`;
+        document.body.appendChild(menu);
 
-      menu.querySelector<HTMLElement>('[data-testid="mute"]')!.addEventListener('click', () => {
-        menu.remove();
-        const toast = document.createElement('div');
-        toast.setAttribute('data-testid', 'toast');
-        toast.textContent = 'Rate limit exceeded. Please try again later.';
-        document.body.appendChild(toast);
+        menu.querySelector<HTMLElement>('[data-testid="mute"]')!.addEventListener('click', () => {
+          menu.remove();
+          const toast = document.createElement('div');
+          toast.setAttribute('data-testid', 'toast');
+          toast.textContent = 'Rate limit exceeded. Please try again later.';
+          document.body.appendChild(toast);
+        });
       });
-    });
 
     const rateRes = await executeDomAction(
       { action: 'mute', handle: 'RateBot', tweetId: '777', mode: 'visible_tweet' },

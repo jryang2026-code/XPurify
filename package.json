@@ -8,9 +8,14 @@
     "dev": "vite",
     "build": "node scripts/build-extension.mjs",
     "icons": "node scripts/generate-icons.mjs",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "check": "biome check .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "prepare": "husky"
   },
   "dependencies": {
     "idb": "^8.0.3",
@@ -19,6 +24,7 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@tailwindcss/vite": "^4.1.7",
     "@types/chrome": "^0.0.323",
     "@types/node": "^22.15.21",
@@ -27,6 +33,7 @@
     "@vitejs/plugin-react": "^4.5.0",
     "esbuild": "^0.25.4",
     "fake-indexeddb": "^6.0.1",
+    "husky": "^9.1.7",
     "jsdom": "^26.1.0",
     "tailwindcss": "^4.1.7",
     "typescript": "^5.8.3",

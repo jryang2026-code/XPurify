@@ -1,8 +1,4 @@
-import {
-  DIMENSION_METADATA,
-  GEMINI_API_CONFIG,
-  NEGATIVE_DIMENSION_IDS,
-} from '@shared/constants';
+import { DIMENSION_METADATA, GEMINI_API_CONFIG, NEGATIVE_DIMENSION_IDS } from '@shared/constants';
 import {
   appendAuditEntry,
   getAuthorReputation,
@@ -27,11 +23,7 @@ import type {
   TweetEvaluationResult,
   VerdictAction,
 } from '@shared/types';
-import {
-  DecisionApiError,
-  type DecisionCallResult,
-  callDecisionsApi,
-} from './decision-client';
+import { callDecisionsApi, DecisionApiError, type DecisionCallResult } from './decision-client';
 import {
   type BuiltDecisionBatch,
   buildMicroBatchDecisionRequest,
@@ -141,11 +133,7 @@ export function evaluateShortCircuit(params: {
   }
 
   // 2. Thread OP protection on TweetDetail replies
-  if (
-    tweet.context === 'replies' &&
-    settings.filter.scope.protectThreadOp &&
-    tweet.isThreadOp
-  ) {
+  if (tweet.context === 'replies' && settings.filter.scope.protectThreadOp && tweet.isThreadOp) {
     return {
       ...baseFields,
       action: 'keep',
@@ -163,11 +151,7 @@ export function evaluateShortCircuit(params: {
   }
 
   // 2c. Pure image/GIF reaction replies (empty text + media) — never misclassify memes as AI reply bots
-  if (
-    tweet.context === 'replies' &&
-    tweet.text.trim().length === 0 &&
-    tweet.media.length > 0
-  ) {
+  if (tweet.context === 'replies' && tweet.text.trim().length === 0 && tweet.media.length > 0) {
     return {
       ...baseFields,
       action: 'keep',
@@ -178,8 +162,7 @@ export function evaluateShortCircuit(params: {
   // 3. Viewer following / follower protection (strictly based on the original tweet author;
   //    retweets do NOT inherit the retweeter's following protection; respects per-handle overrides)
   const isUnprotectedOverride =
-    handleLower.length > 0 &&
-    settings.filter.unprotectedFollowingHandles.includes(handleLower);
+    handleLower.length > 0 && settings.filter.unprotectedFollowingHandles.includes(handleLower);
 
   if (
     !isUnprotectedOverride &&
@@ -307,7 +290,8 @@ export function fuseTweetAnswers(params: {
             BUILDER_DAMPEN_MAX_THRESHOLD,
             baseThreshold + BUILDER_DAMPEN_BOOST,
           );
-          triggered = ans.noul >= effectiveThreshold && ans.confidence >= BUILDER_DAMPEN_MIN_NEG_CONF;
+          triggered =
+            ans.noul >= effectiveThreshold && ans.confidence >= BUILDER_DAMPEN_MIN_NEG_CONF;
         }
         if (wouldFireAtBase && !triggered) {
           protectedByBuilder = true;
@@ -605,9 +589,7 @@ async function executeWorkUnitWithSafetyBisect(params: {
 
       const sole = unit.tweets[0];
       return {
-        results: sole
-          ? [makeFallbackResult(sole, 'safety_blocked', err.message, nowMs)]
-          : [],
+        results: sole ? [makeFallbackResult(sole, 'safety_blocked', err.message, nowMs)] : [],
         stage1Calls: 1,
         textInputTokens: 0,
         imageInputTokens: 0,
@@ -636,7 +618,8 @@ function partitionIntoWorkUnits(
 
   for (const tweet of tweets) {
     if (tweet.context === 'replies' && tweet.parentTweet) {
-      const parentId = tweet.parentTweet.tweetId || `parent_${tweet.conversationId ?? tweet.tweetId}`;
+      const parentId =
+        tweet.parentTweet.tweetId || `parent_${tweet.conversationId ?? tweet.tweetId}`;
       let group = replyGroups.get(parentId);
       if (!group) {
         group = { parent: tweet.parentTweet, replies: [] };
@@ -839,16 +822,13 @@ export async function evaluateTweetsPipeline(
           ? PAID_TIER_MAX_CONCURRENT_REQUESTS
           : FREE_TIER_MAX_CONCURRENT_REQUESTS;
 
-      const outcomes = await runWithConcurrency(
-        workUnits,
-        concurrencyLimit,
-        (unit) =>
-          executeWorkUnitWithSafetyBisect({
-            unit,
-            settings,
-            nowMs,
-            invokeDecision,
-          }),
+      const outcomes = await runWithConcurrency(workUnits, concurrencyLimit, (unit) =>
+        executeWorkUnitWithSafetyBisect({
+          unit,
+          settings,
+          nowMs,
+          invokeDecision,
+        }),
       );
 
       for (const outcome of outcomes) {

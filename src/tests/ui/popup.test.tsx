@@ -1,13 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeSettingsPatch } from '@shared/storage';
 import { PopupApp } from '@ui/popup/PopupApp';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clickEl,
   createMockSettings,
   createMockSnapshot,
   installChromeMock,
-  renderUi,
   type RenderedHarness,
+  renderUi,
 } from './testUtils';
 
 let harness: RenderedHarness | null = null;
@@ -74,9 +74,7 @@ describe('PopupApp', () => {
     // Master toggle
     await clickEl(container.querySelector('[data-testid="popup-master-toggle"]'));
     expect(
-      ctrl.sentMessages.some(
-        (m) => m.type === 'UPDATE_SETTINGS' && m.patch.enabled === false,
-      ),
+      ctrl.sentMessages.some((m) => m.type === 'UPDATE_SETTINGS' && m.patch.enabled === false),
     ).toBe(true);
 
     // Toggle For You & Image Vision
@@ -96,9 +94,9 @@ describe('PopupApp', () => {
 
     // Primary & secondary CTAs
     await clickEl(container.querySelector('[data-testid="btn-open-sidepanel"]'));
-    expect(
-      ctrl.sentMessages.some((m) => m.type === 'OPEN_SIDE_PANEL' && m.tabId === 42),
-    ).toBe(true);
+    expect(ctrl.sentMessages.some((m) => m.type === 'OPEN_SIDE_PANEL' && m.tabId === 42)).toBe(
+      true,
+    );
 
     await clickEl(container.querySelector('[data-testid="btn-open-options"]'));
     expect(ctrl.openOptionsPageSpy).toHaveBeenCalledTimes(1);
@@ -206,9 +204,9 @@ describe('PopupApp', () => {
     });
 
     harness = await renderUi(<PopupApp />);
-    expect(harness.container.querySelector('[data-testid="popup-intensity-bar"]')?.textContent).toContain(
-      '平衡 · 推荐',
-    );
+    expect(
+      harness.container.querySelector('[data-testid="popup-intensity-bar"]')?.textContent,
+    ).toContain('平衡 · 推荐');
     await harness.unmount();
     harness = null;
 

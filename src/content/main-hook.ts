@@ -7,10 +7,10 @@
 // ============================================================================
 
 import {
-  XP_BRIDGE_CHANNEL,
   type MainWorldBridgeMessage,
   type NormalizedTweet,
   type TweetContext,
+  XP_BRIDGE_CHANNEL,
 } from '@shared/types';
 import { extractOperationName, parseGraphQLResponse } from './graphql-parser';
 
@@ -47,8 +47,7 @@ const WRITE_ACTION_URL_FRAGMENTS = [
   '/MuteUser',
 ];
 
-const X_API_URL_RE =
-  /\/i\/api\/|^https:\/\/api\.(?:x|twitter)\.com\/(?:graphql|1\.1|2)\//i;
+const X_API_URL_RE = /\/i\/api\/|^https:\/\/api\.(?:x|twitter)\.com\/(?:graphql|1\.1|2)\//i;
 
 function isXApiUrl(url: string): boolean {
   return X_API_URL_RE.test(url);
@@ -191,7 +190,11 @@ export function installMainHook(win: Window = window): () => void {
   const handleBridgeMessage = (event: MessageEvent): void => {
     try {
       if (event.source !== win) return;
-      if (win.location?.origin && win.location.origin !== 'null' && event.origin !== win.location.origin) {
+      if (
+        win.location?.origin &&
+        win.location.origin !== 'null' &&
+        event.origin !== win.location.origin
+      ) {
         return;
       }
       const data = event.data as Partial<MainWorldBridgeMessage> | null;
@@ -325,8 +328,7 @@ export function installMainHook(win: Window = window): () => void {
       } catch {
         // Ignore
       }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return (origOpen as (...args: any[]) => void).call(this, method, url, ...rest);
+      (origOpen as (...args: unknown[]) => void).call(this, method, url, ...rest);
     };
 
     XhrCtor.prototype.send = function patchedSend(
@@ -376,7 +378,7 @@ export function installMainHook(win: Window = window): () => void {
       } catch {
         // Never disrupt host XHR
       }
-      return origSend.call(this, body);
+      origSend.call(this, body);
     };
   }
 
@@ -400,6 +402,10 @@ const isVitestEnv =
   typeof process.env === 'object' &&
   process.env !== null &&
   Boolean(process.env.VITEST);
-if (typeof window !== 'undefined' && !globalFlags.__XPURIFY_TEST_NO_AUTO_INSTALL__ && !isVitestEnv) {
+if (
+  typeof window !== 'undefined' &&
+  !globalFlags.__XPURIFY_TEST_NO_AUTO_INSTALL__ &&
+  !isVitestEnv
+) {
   installMainHook(window);
 }

@@ -8,7 +8,6 @@
 import { DEFAULT_SETTINGS } from '@shared/constants';
 import { normalizeHandle, toPublicSettings } from '@shared/storage';
 import {
-  XP_BRIDGE_CHANNEL,
   type BackgroundToContentMessage,
   type MainWorldBridgeMessage,
   type NormalizedTweet,
@@ -19,23 +18,24 @@ import {
   type RuntimeResponse,
   type TweetContext,
   type TweetEvaluationResult,
+  XP_BRIDGE_CHANNEL,
 } from '@shared/types';
 import { executeDomAction } from './dom-blocker';
 import {
-  TweetDomTracker,
   extractSsrFocalTweetContext,
   extractTweetFromDom,
   getFocalStatusId,
   getFocalStatusInfo,
   mergeGraphQLAndDom,
   type TrackedTweetCell,
+  TweetDomTracker,
 } from './dom-extractor';
 import {
   applyXThemeClass,
   clearAllUi,
   clearCellUi,
-  renderTweetCell,
   type FactCheckCardState,
+  renderTweetCell,
   type TweetUiCallbacks,
 } from './ui-renderer';
 
@@ -425,13 +425,7 @@ export class XPurifyContentController {
     }
 
     const focalContext = focalId ? this.focalTweetByStatusId.get(focalId) : undefined;
-    const merged = mergeGraphQLAndDom(
-      gqlTweet,
-      domTweet,
-      context,
-      focalContext,
-      focalAuthorHandle,
-    );
+    const merged = mergeGraphQLAndDom(gqlTweet, domTweet, context, focalContext, focalAuthorHandle);
     if (merged) {
       setBoundedMap(this.resolvedTweets, entry.tweetId, merged, MAX_GQL_CACHE);
     }
@@ -478,7 +472,12 @@ export class XPurifyContentController {
 
     // On TweetDetail, never hide/evaluate the focal root tweet as a reply unless it's not protected
     const focalId = getFocalStatusId(this.win.location);
-    if (context === 'replies' && focalId && tweet.tweetId === focalId && this.settings.filter.scope.protectThreadOp) {
+    if (
+      context === 'replies' &&
+      focalId &&
+      tweet.tweetId === focalId &&
+      this.settings.filter.scope.protectThreadOp
+    ) {
       return;
     }
 
@@ -785,11 +784,7 @@ export class XPurifyContentController {
           action: 'collapse',
           source: 'local_mute',
           primaryReason:
-            state === 'blocked'
-              ? '已拉黑作者'
-              : state === 'muted'
-                ? '已静音作者'
-                : '本地屏蔽',
+            state === 'blocked' ? '已拉黑作者' : state === 'muted' ? '已静音作者' : '本地屏蔽',
         });
       } else if (state === 'normal') {
         this.decisions.delete(tweetId);
@@ -819,11 +814,7 @@ export class XPurifyContentController {
             action: 'collapse',
             source: 'local_mute',
             primaryReason:
-              state === 'blocked'
-                ? '已拉黑作者'
-                : state === 'muted'
-                  ? '已静音作者'
-                  : '本地屏蔽',
+              state === 'blocked' ? '已拉黑作者' : state === 'muted' ? '已静音作者' : '本地屏蔽',
             scores: [],
             evaluatedAt: Date.now(),
           },
@@ -959,7 +950,11 @@ const isVitestEnv =
   typeof process.env === 'object' &&
   process.env !== null &&
   Boolean(process.env.VITEST);
-if (typeof window !== 'undefined' && !globalFlags.__XPURIFY_TEST_NO_AUTO_INSTALL__ && !isVitestEnv) {
+if (
+  typeof window !== 'undefined' &&
+  !globalFlags.__XPURIFY_TEST_NO_AUTO_INSTALL__ &&
+  !isVitestEnv
+) {
   const controller = new XPurifyContentController(document, window);
   controller.start();
 }

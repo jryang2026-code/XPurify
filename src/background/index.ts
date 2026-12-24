@@ -91,8 +91,7 @@ export function isTrustedExtensionSender(sender?: chrome.runtime.MessageSender):
   if (!sender) return true;
   if (typeof sender.url === 'string' && sender.url.length > 0) {
     return (
-      sender.url.startsWith('chrome-extension://') ||
-      sender.url.startsWith('moz-extension://')
+      sender.url.startsWith('chrome-extension://') || sender.url.startsWith('moz-extension://')
     );
   }
   // No URL & no tab means extension service/popup context or test harness
@@ -104,7 +103,10 @@ async function evaluateTweetsDeduplicated(
   settings: ExtensionSettings,
 ): Promise<Record<string, TweetEvaluationResult>> {
   const results: Record<string, TweetEvaluationResult> = {};
-  const waitPromises: Array<{ tweetId: string; promise: Promise<TweetEvaluationResult | undefined> }> = [];
+  const waitPromises: Array<{
+    tweetId: string;
+    promise: Promise<TweetEvaluationResult | undefined>;
+  }> = [];
   const freshTweets: NormalizedTweet[] = [];
   const seenFresh = new Set<string>();
 
@@ -782,12 +784,10 @@ export function registerServiceWorkerListeners(): void {
   }
 
   if (chrome.runtime?.onMessage) {
-    chrome.runtime.onMessage.addListener(
-      (message: RuntimeMessage, sender, sendResponse) => {
-        void handleRuntimeMessage(message, sender).then(sendResponse);
-        return true;
-      },
-    );
+    chrome.runtime.onMessage.addListener((message: RuntimeMessage, sender, sendResponse) => {
+      void handleRuntimeMessage(message, sender).then(sendResponse);
+      return true;
+    });
   }
 }
 

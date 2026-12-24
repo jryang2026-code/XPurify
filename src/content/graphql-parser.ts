@@ -126,10 +126,7 @@ export function inferContextFromOperation(operationName: string): TweetContext {
  *   `user.tweet_counts`, `user.profile_bio`, `user.verification`, `user.relationship_perspectives`)
  * - Legacy v1.1-nested schema (`user.legacy.*`)
  */
-export function normalizeUserResult(
-  rawUser: unknown,
-  nowMs = Date.now(),
-): NormalizedAuthor | null {
+export function normalizeUserResult(rawUser: unknown, nowMs = Date.now()): NormalizedAuthor | null {
   const user = asRec(rawUser);
   if (!user) return null;
 
@@ -175,32 +172,22 @@ export function normalizeUserResult(
     }
   }
 
-  const avatarUrl =
-    asStr(avatar?.image_url) ?? asStr(legacy?.profile_image_url_https);
+  const avatarUrl = asStr(avatar?.image_url) ?? asStr(legacy?.profile_image_url_https);
 
-  const bio =
-    asStr(profileBio?.description) ?? asStr(legacy?.description);
+  const bio = asStr(profileBio?.description) ?? asStr(legacy?.description);
 
-  const followersCount =
-    asNum(relCounts?.followers) ?? asNum(legacy?.followers_count);
+  const followersCount = asNum(relCounts?.followers) ?? asNum(legacy?.followers_count);
 
   const followingCount =
-    asNum(relCounts?.following) ??
-    asNum(relCounts?.friends) ??
-    asNum(legacy?.friends_count);
+    asNum(relCounts?.following) ?? asNum(relCounts?.friends) ?? asNum(legacy?.friends_count);
 
   const tweetCount =
-    asNum(tweetCounts?.tweets) ??
-    asNum(tweetCounts?.statuses) ??
-    asNum(legacy?.statuses_count);
+    asNum(tweetCounts?.tweets) ?? asNum(tweetCounts?.statuses) ?? asNum(legacy?.statuses_count);
 
   const isBlueVerified =
-    asBool(user.is_blue_verified) ??
-    asBool(verification?.is_blue_verified) ??
-    false;
+    asBool(user.is_blue_verified) ?? asBool(verification?.is_blue_verified) ?? false;
 
-  const isLegacyVerified =
-    asBool(verification?.verified) ?? asBool(legacy?.verified);
+  const isLegacyVerified = asBool(verification?.verified) ?? asBool(legacy?.verified);
 
   const viewerFollowing =
     asBool(perspectives?.following) ??
@@ -215,16 +202,10 @@ export function normalizeUserResult(
     false;
 
   const viewerBlocking =
-    asBool(perspectives?.blocking) ??
-    asBool(user.is_blocking) ??
-    asBool(legacy?.blocking) ??
-    false;
+    asBool(perspectives?.blocking) ?? asBool(user.is_blocking) ?? asBool(legacy?.blocking) ?? false;
 
   const viewerMuting =
-    asBool(perspectives?.muting) ??
-    asBool(user.is_muting) ??
-    asBool(legacy?.muting) ??
-    false;
+    asBool(perspectives?.muting) ?? asBool(user.is_muting) ?? asBool(legacy?.muting) ?? false;
 
   return {
     userId,
@@ -261,11 +242,7 @@ export function unwrapTweetResult(raw: unknown): AnyRecord | null {
   if (typename === 'TweetWithVisibilityResults' && rec.tweet !== undefined) {
     return unwrapTweetResult(rec.tweet);
   }
-  if (
-    rec.rest_id !== undefined ||
-    rec.legacy !== undefined ||
-    rec.details !== undefined
-  ) {
+  if (rec.rest_id !== undefined || rec.legacy !== undefined || rec.details !== undefined) {
     return rec;
   }
   if (rec.tweet !== undefined) {
@@ -279,9 +256,7 @@ function extractMedia(tweet: AnyRecord, legacy: AnyRecord | undefined): TweetMed
   const entities = asRec(legacy?.entities);
   const rawList: unknown[] = [
     ...asArr(tweet.media_entities2),
-    ...(asArr(extEntities?.media).length > 0
-      ? asArr(extEntities?.media)
-      : asArr(entities?.media)),
+    ...(asArr(extEntities?.media).length > 0 ? asArr(extEntities?.media) : asArr(entities?.media)),
   ];
 
   const seen = new Set<string>();
@@ -396,8 +371,7 @@ function extractCreatedAt(
   const details = asRec(tweet.details);
   const rawStr = asStr(legacy?.created_at) ?? asStr(details?.created_at);
   const detailsMs = asNum(details?.created_at_ms);
-  const createdAtMs =
-    detailsMs ?? parseTimestampMs(rawStr) ?? decodeSnowflakeTimestampMs(tweetId);
+  const createdAtMs = detailsMs ?? parseTimestampMs(rawStr) ?? decodeSnowflakeTimestampMs(tweetId);
   const createdAt =
     rawStr ?? (createdAtMs !== undefined ? new Date(createdAtMs).toISOString() : undefined);
   return { createdAt, createdAtMs };
@@ -464,7 +438,7 @@ export function normalizeTweetResult(
   const outerAuthor = isRetweet
     ? normalizeUserResult(asRec(asRec(outer.core)?.user_results)?.result, nowMs)
     : null;
-  const target = isRetweet ? unwrapTweetResult(rtRaw) ?? outer : outer;
+  const target = isRetweet ? (unwrapTweetResult(rtRaw) ?? outer) : outer;
   const legacy = asRec(target.legacy);
   const details = asRec(target.details);
 
@@ -485,13 +459,11 @@ export function normalizeTweetResult(
     asStr(legacy?.in_reply_to_status_id_str) ?? asStr(details?.in_reply_to_status_id_str);
   const inReplyToScreenName =
     asStr(legacy?.in_reply_to_screen_name) ?? asStr(details?.in_reply_to_screen_name);
-  const conversationId =
-    asStr(legacy?.conversation_id_str) ?? asStr(details?.conversation_id_str);
+  const conversationId = asStr(legacy?.conversation_id_str) ?? asStr(details?.conversation_id_str);
   const isReply = Boolean(inReplyToStatusId);
 
   const quotedRaw =
-    asRec(target.quoted_tweet_results)?.result ??
-    asRec(target.quoted_status_result)?.result;
+    asRec(target.quoted_tweet_results)?.result ?? asRec(target.quoted_status_result)?.result;
   const quotedTweet = quotedRaw ? toParentContext(quotedRaw) : undefined;
   const isQuote = Boolean(quotedTweet || asBool(legacy?.is_quote_status));
 
@@ -575,16 +547,9 @@ function extractFromItemContent(
   if (!tweetResults || tweetResults.result === undefined) return;
 
   const resolvedFeedback =
-    asStr(itemContent.feedbackMetadata) ??
-    asStr(itemContent.feedback_metadata) ??
-    feedbackMetadata;
+    asStr(itemContent.feedbackMetadata) ?? asStr(itemContent.feedback_metadata) ?? feedbackMetadata;
 
-  const tweet = normalizeTweetResult(
-    tweetResults.result,
-    context,
-    resolvedFeedback,
-    nowMs,
-  );
+  const tweet = normalizeTweetResult(tweetResults.result, context, resolvedFeedback, nowMs);
   if (!tweet) return;
 
   if (isPromoted) {
@@ -592,8 +557,7 @@ function extractFromItemContent(
   }
 
   // In TweetDetail, the focal tweet has tweetDisplayType/display_type === 'Tweet' inside entryId 'tweet-<id>'
-  const displayType =
-    asStr(itemContent.tweetDisplayType) ?? asStr(itemContent.display_type);
+  const displayType = asStr(itemContent.tweetDisplayType) ?? asStr(itemContent.display_type);
   const isFocalEntry =
     !isPromoted &&
     context === 'replies' &&
@@ -636,14 +600,7 @@ function processTimelineEntry(
     entryType === 'TimelineTimelineItem' ||
     (singleItemContent !== undefined && !Array.isArray(content.items))
   ) {
-    extractFromItemContent(
-      singleItemContent,
-      context,
-      entryId,
-      entryFeedback,
-      nowMs,
-      out,
-    );
+    extractFromItemContent(singleItemContent, context, entryId, entryFeedback, nowMs, out);
     return;
   }
 
@@ -654,8 +611,7 @@ function processTimelineEntry(
       const itemId = asStr(mod?.entryId) ?? asStr(mod?.entry_id) ?? entryId;
       const itemWrapper = asRec(mod?.item);
       const itemContent = asRec(itemWrapper?.itemContent) ?? asRec(itemWrapper?.content);
-      const modFeedbackInfo =
-        asRec(itemWrapper?.feedbackInfo) ?? asRec(itemWrapper?.feedback_info);
+      const modFeedbackInfo = asRec(itemWrapper?.feedbackInfo) ?? asRec(itemWrapper?.feedback_info);
       const modFeedback =
         asStr(modFeedbackInfo?.feedbackMetadata) ??
         asStr(modFeedbackInfo?.feedback_metadata) ??
@@ -717,13 +673,22 @@ export function parseGraphQLResponse(
         const modItems = Array.isArray(inst.moduleItems)
           ? inst.moduleItems
           : asArr(inst.module_items);
-        const modGroupId = asStr(inst.moduleEntryId) ?? asStr(inst.module_entry_id) ?? `addmod_${extracted.length}`;
+        const modGroupId =
+          asStr(inst.moduleEntryId) ?? asStr(inst.module_entry_id) ?? `addmod_${extracted.length}`;
         for (const rawMod of modItems) {
           const mod = asRec(rawMod);
           const itemId = asStr(mod?.entryId) ?? asStr(mod?.entry_id) ?? '';
           const itemWrapper = asRec(mod?.item);
           const itemContent = asRec(itemWrapper?.itemContent) ?? asRec(itemWrapper?.content);
-          extractFromItemContent(itemContent, context, itemId, undefined, nowMs, extracted, modGroupId);
+          extractFromItemContent(
+            itemContent,
+            context,
+            itemId,
+            undefined,
+            nowMs,
+            extracted,
+            modGroupId,
+          );
         }
       } else if (instType === 'TimelineReplaceEntry' && inst.entry !== undefined) {
         processTimelineEntry(inst.entry, context, nowMs, extracted);

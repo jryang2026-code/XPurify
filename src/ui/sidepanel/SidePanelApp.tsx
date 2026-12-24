@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { isCircuitBreakerActive } from '@shared/storage';
+import {
+  ApiKeyMissingBanner,
+  BrandMark,
+  CircuitBreakerBanner,
+  ToastBanner,
+  type ToastMessage,
+  ToggleSwitch,
+} from '@ui/shared/components';
+import { openOptionsPage } from '@ui/shared/runtime';
+import { useDashboard } from '@ui/shared/useDashboard';
 import {
   AlertCircle,
   BarChart3,
@@ -8,17 +18,7 @@ import {
   ShieldAlert,
   Users,
 } from 'lucide-react';
-import { isCircuitBreakerActive } from '@shared/storage';
-import {
-  ApiKeyMissingBanner,
-  BrandMark,
-  CircuitBreakerBanner,
-  ToastBanner,
-  ToggleSwitch,
-  type ToastMessage,
-} from '@ui/shared/components';
-import { openOptionsPage } from '@ui/shared/runtime';
-import { useDashboard } from '@ui/shared/useDashboard';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthorsAndListsTab } from './AuthorsAndListsTab';
 import { HiddenFeedLogTab } from './HiddenFeedLogTab';
 import { StagingQueueTab } from './StagingQueueTab';
@@ -55,16 +55,13 @@ export function SidePanelApp() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const notify = useCallback(
-    (tone: ToastMessage['tone'], text: string) => {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      setToast({ id: Date.now(), tone, text });
-      toastTimerRef.current = setTimeout(() => {
-        setToast(null);
-      }, 3600);
-    },
-    [],
-  );
+  const notify = useCallback((tone: ToastMessage['tone'], text: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ id: Date.now(), tone, text });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 3600);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -76,8 +73,7 @@ export function SidePanelApp() {
   const hasApiKey = Boolean(settings?.api.geminiApiKey.trim());
   const breakerActive = snapshot ? isCircuitBreakerActive(snapshot.circuitBreaker) : false;
   const pendingCount = snapshot
-    ? snapshot.stagingQueue.filter((it) => it.status === 'pending' || it.status === 'failed')
-        .length
+    ? snapshot.stagingQueue.filter((it) => it.status === 'pending' || it.status === 'failed').length
     : 0;
   const hiddenCount = snapshot?.recentHidden.length ?? 0;
 
@@ -162,7 +158,7 @@ export function SidePanelApp() {
         </div>
 
         {/* 4-Tab Navigation Bar */}
-        <nav
+        <div
           className="grid grid-cols-4 border-t border-slate-800/80 bg-[#0E1319] px-1.5"
           role="tablist"
           aria-label="侧边栏功能切换"
@@ -203,7 +199,7 @@ export function SidePanelApp() {
               </button>
             );
           })}
-        </nav>
+        </div>
       </header>
 
       {/* Main Content */}
@@ -212,9 +208,7 @@ export function SidePanelApp() {
         <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
 
         {/* Missing API Key Banner */}
-        {settings && !hasApiKey ? (
-          <ApiKeyMissingBanner onOpenSettings={openOptionsPage} />
-        ) : null}
+        {settings && !hasApiKey ? <ApiKeyMissingBanner onOpenSettings={openOptionsPage} /> : null}
 
         {/* Circuit Breaker Alert Banner */}
         {snapshot && breakerActive ? (

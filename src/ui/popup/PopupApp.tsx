@@ -1,4 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { INTENSITY_PRESET_CONFIGS } from '@shared/constants';
+import { buildIntensityPresetPatch, isCircuitBreakerActive } from '@shared/storage';
+import type { FilterIntensityPreset } from '@shared/types';
+import {
+  ApiKeyMissingBanner,
+  BrandMark,
+  CircuitBreakerBanner,
+  ToggleSwitch,
+} from '@ui/shared/components';
+import {
+  type ActiveTabTarget,
+  formatUsd,
+  openOptionsPage,
+  openSidePanelFromUi,
+  queryActiveTabTarget,
+} from '@ui/shared/runtime';
+import { useDashboard } from '@ui/shared/useDashboard';
 import {
   AlertCircle,
   Eye,
@@ -10,23 +26,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { INTENSITY_PRESET_CONFIGS } from '@shared/constants';
-import { buildIntensityPresetPatch, isCircuitBreakerActive } from '@shared/storage';
-import type { FilterIntensityPreset } from '@shared/types';
-import {
-  ApiKeyMissingBanner,
-  BrandMark,
-  CircuitBreakerBanner,
-  ToggleSwitch,
-} from '@ui/shared/components';
-import {
-  formatUsd,
-  openOptionsPage,
-  openSidePanelFromUi,
-  queryActiveTabTarget,
-  type ActiveTabTarget,
-} from '@ui/shared/runtime';
-import { useDashboard } from '@ui/shared/useDashboard';
+import { useEffect, useRef, useState } from 'react';
 
 export function PopupApp() {
   const { snapshot, loading, error, refresh, updateSettings, toggleEnabled, resetCircuitBreaker } =
@@ -99,9 +99,7 @@ export function PopupApp() {
   const imageVisionEnabled = imageResolution !== 'off';
   const activePreset = settings?.filter.intensityPreset;
   const activePresetCfg =
-    activePreset && activePreset !== 'custom'
-      ? INTENSITY_PRESET_CONFIGS[activePreset]
-      : undefined;
+    activePreset && activePreset !== 'custom' ? INTENSITY_PRESET_CONFIGS[activePreset] : undefined;
 
   return (
     <div className="w-[360px] bg-[#0B0F14] text-slate-100 select-none">
@@ -302,7 +300,9 @@ export function PopupApp() {
                   checked={settings.filter.scope.scanForYou}
                   label="For You 首页开关"
                   testId="toggle-scan-for-you"
-                  onChange={(next) => void updateSettings({ filter: { scope: { scanForYou: next } } })}
+                  onChange={(next) =>
+                    void updateSettings({ filter: { scope: { scanForYou: next } } })
+                  }
                 />
               </div>
 
@@ -319,7 +319,9 @@ export function PopupApp() {
                   checked={settings.filter.scope.scanReplies}
                   label="推文回复区开关"
                   testId="toggle-scan-replies"
-                  onChange={(next) => void updateSettings({ filter: { scope: { scanReplies: next } } })}
+                  onChange={(next) =>
+                    void updateSettings({ filter: { scope: { scanReplies: next } } })
+                  }
                 />
               </div>
 

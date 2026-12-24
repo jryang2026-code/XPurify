@@ -1,11 +1,3 @@
-import { useState } from 'react';
-import {
-  CheckCircle2,
-  Flame,
-  Gauge,
-  RotateCcw,
-  ShieldAlert,
-} from 'lucide-react';
 import { SAFETY_LIMIT_BOUNDS } from '@shared/constants';
 import { isCircuitBreakerActive } from '@shared/storage';
 import type {
@@ -14,11 +6,9 @@ import type {
   ExtensionSettings,
   NativeActionPreference,
 } from '@shared/types';
-import {
-  CircuitBreakerBanner,
-  SectionCard,
-  ToggleSwitch,
-} from '@ui/shared/components';
+import { CircuitBreakerBanner, SectionCard, ToggleSwitch } from '@ui/shared/components';
+import { CheckCircle2, Flame, Gauge, RotateCcw, ShieldAlert } from 'lucide-react';
+import { useState } from 'react';
 
 interface SafetyEscalationSectionProps {
   settings: ExtensionSettings;
@@ -52,7 +42,11 @@ export function SafetyEscalationSection({
   }> = [
     { id: 'block', title: 'X 原生拉黑 (Block)', desc: '最彻底，双向屏蔽但受安全配额限制' },
     { id: 'mute', title: 'X 原生静音 (Mute)', desc: '温和隐身，同样遵守节奏限流保护' },
-    { id: 'local_mute', title: '仅本地屏蔽 (0风控)', desc: '不调用任何 X 操作，零风控且零 API 费用' },
+    {
+      id: 'local_mute',
+      title: '仅本地屏蔽 (0风控)',
+      desc: '不调用任何 X 操作，零风控且零 API 费用',
+    },
   ];
 
   return (
@@ -61,7 +55,11 @@ export function SafetyEscalationSection({
       <SectionCard
         title="账号风控熔断器状态（Circuit Breaker）"
         subtitle="监听到 X 平台 429 频控、403 异常或风控验证页面时立即停止原生批量操作"
-        icon={<ShieldAlert className={`h-4 w-4 ${breakerActive ? 'text-rose-400' : 'text-emerald-400'}`} />}
+        icon={
+          <ShieldAlert
+            className={`h-4 w-4 ${breakerActive ? 'text-rose-400' : 'text-emerald-400'}`}
+          />
+        }
         tone={breakerActive ? 'rose' : 'emerald'}
       >
         {breakerActive ? (
@@ -263,9 +261,7 @@ export function SafetyEscalationSection({
                 max={SAFETY_LIMIT_BOUNDS.MAX_DELAY_SEC_CEIL}
                 step={1}
                 value={safety.maxDelaySec}
-                onChange={(e) =>
-                  void onPatch({ safety: { maxDelaySec: Number(e.target.value) } })
-                }
+                onChange={(e) => void onPatch({ safety: { maxDelaySec: Number(e.target.value) } })}
                 className="xp-slider mt-2 w-full"
               />
             </div>
@@ -343,9 +339,7 @@ export function SafetyEscalationSection({
                 size="sm"
                 checked={safety.allowOffscreenHelperTab}
                 label="允许辅助主页标签页回退"
-                onChange={(next) =>
-                  void onPatch({ safety: { allowOffscreenHelperTab: next } })
-                }
+                onChange={(next) => void onPatch({ safety: { allowOffscreenHelperTab: next } })}
               />
             </div>
           </div>

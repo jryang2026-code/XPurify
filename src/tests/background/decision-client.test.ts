@@ -1,12 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
 import {
-  DecisionApiError,
   callDecisionsApi,
+  DecisionApiError,
   fetchImageAsInlineBase64,
   inferImageMimeType,
   testApiKey,
 } from '@background/decision-client';
 import { GEMINI_API_CONFIG } from '@shared/constants';
+import { describe, expect, it, vi } from 'vitest';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -231,7 +231,7 @@ describe('background/decision-client', () => {
     const secondInput = seenDecisionBodies[1]?.input as Array<Record<string, unknown>>;
     expect(secondInput[1]?.uri).toBeUndefined();
     expect(typeof secondInput[1]?.data).toBe('string');
-    expect((secondInput[1]?.data as string).length).toBeGreaterThan(0);
+    expect(String(secondInput[1]?.data ?? '').length).toBeGreaterThan(0);
     expect(secondInput[1]?.resolution).toBe('low');
   });
 
@@ -261,7 +261,10 @@ describe('background/decision-client', () => {
       }),
     ).rejects.toSatisfy(
       (e: unknown) =>
-        e instanceof DecisionApiError && e.isSafetyBlock && !e.retryable && e.errorCode === 'image_safety',
+        e instanceof DecisionApiError &&
+        e.isSafetyBlock &&
+        !e.retryable &&
+        e.errorCode === 'image_safety',
     );
     expect(fetch400).toHaveBeenCalledTimes(1);
 
@@ -288,9 +291,7 @@ describe('background/decision-client', () => {
       }),
     ).rejects.toSatisfy(
       (e: unknown) =>
-        e instanceof DecisionApiError &&
-        e.isSafetyBlock &&
-        e.errorCode === 'prohibited_content',
+        e instanceof DecisionApiError && e.isSafetyBlock && e.errorCode === 'prohibited_content',
     );
   });
 
@@ -300,11 +301,9 @@ describe('background/decision-client', () => {
     const fetch429ThenOk = vi.fn(async () => {
       attempt++;
       if (attempt === 1) {
-        return jsonResponse(
-          { error: { code: 'rate_limit_exceeded', message: 'Too fast' } },
-          429,
-          { 'Retry-After': '1' },
-        );
+        return jsonResponse({ error: { code: 'rate_limit_exceeded', message: 'Too fast' } }, 429, {
+          'Retry-After': '1',
+        });
       }
       return jsonResponse({
         answers: { q1: { type: 'noul', noul: 0.12, confidence: 0.88 } },
@@ -397,9 +396,7 @@ describe('background/decision-client', () => {
       input: RequestInfo | URL,
     ): Promise<Response> {
       if (this !== globalThis) {
-        throw new TypeError(
-          "Failed to execute 'fetch' on 'WorkerGlobalScope': Illegal invocation",
-        );
+        throw new TypeError("Failed to execute 'fetch' on 'WorkerGlobalScope': Illegal invocation");
       }
       calls++;
       const url = String(input);

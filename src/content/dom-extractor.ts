@@ -307,8 +307,7 @@ function extractHandleFromUserNameBlock(root: Element): {
     if (!isBlueVerified) {
       const uses = userNameBlock.querySelectorAll('use');
       for (const u of uses) {
-        const href =
-          u.getAttribute('href') ?? u.getAttribute('xlink:href') ?? '';
+        const href = u.getAttribute('href') ?? u.getAttribute('xlink:href') ?? '';
         if (href.toLowerCase().includes('verified')) {
           isBlueVerified = true;
           break;
@@ -373,10 +372,7 @@ function extractMediaFromDom(root: Element): TweetMedia[] {
 
     if (src.includes('/media/')) {
       pushMedia(src, 'photo', img.getAttribute('alt') ?? undefined);
-    } else if (
-      src.includes('/ext_tw_video_thumb/') ||
-      src.includes('/amplify_video_thumb/')
-    ) {
+    } else if (src.includes('/ext_tw_video_thumb/') || src.includes('/amplify_video_thumb/')) {
       pushMedia(src, 'video_poster', img.getAttribute('alt') ?? undefined);
     } else if (src.includes('/tweet_video_thumb/')) {
       pushMedia(src, 'animated_gif_poster', img.getAttribute('alt') ?? undefined);
@@ -453,13 +449,7 @@ function extractUrlsAndHashtagsFromDom(
   };
 }
 
-const PROMOTED_EXACT_LABELS = new Set([
-  'ad',
-  'promoted',
-  '广告',
-  '推广',
-  'プロモーション',
-]);
+const PROMOTED_EXACT_LABELS = new Set(['ad', 'promoted', '广告', '推广', 'プロモーション']);
 
 const PROMOTED_PHRASE_RE =
   /^来自\s+\S+\s*的广告$|^(?:ad\s+by|promoted\s+by)\b|^from\s+\S+\s*·?\s*ad$/i;
@@ -509,8 +499,8 @@ export function detectRepliedByOpInDom(
   const cell =
     articleOrCell.getAttribute('role') === 'article'
       ? articleOrCell
-      : articleOrCell.closest('div[role="article"], div[data-testid="cellInnerDiv"]') ??
-        articleOrCell;
+      : (articleOrCell.closest('div[role="article"], div[data-testid="cellInnerDiv"]') ??
+        articleOrCell);
 
   const li = cell.closest('li');
   if (!li) return false;
@@ -578,9 +568,7 @@ export function extractSsrFocalTweetContext(
   // Extract focal original text: prefer `main h1` (original untranslated text in 2026 XDS),
   // falling back to `[id$="-text"]` / `[data-testid="tweetText"]` inside focalArticle.
   let text = '';
-  const h1Candidates = Array.from(
-    (focalArticle ?? mainEl).querySelectorAll('h1'),
-  );
+  const h1Candidates = Array.from((focalArticle ?? mainEl).querySelectorAll('h1'));
   if (focalArticle && h1Candidates.length === 0) {
     h1Candidates.push(...Array.from(mainEl.querySelectorAll('h1')));
   }
@@ -733,7 +721,9 @@ export function extractTweetFromDom(
     author,
     isReply,
     isRetweet,
-    isQuote: Boolean(root.querySelector('[data-testid="quoteTweet"], [id$="-attachments"] article')),
+    isQuote: Boolean(
+      root.querySelector('[data-testid="quoteTweet"], [id$="-attachments"] article'),
+    ),
     isPromoted: isPromoted || undefined,
     repliedByOp: repliedByOp || undefined,
     isThreadOp: isFocal || isOpByPath ? true : undefined,
@@ -766,22 +756,16 @@ export function mergeGraphQLAndDom(
         createdAtMs: gqlTweet.createdAtMs ?? domTweet?.createdAtMs,
         isPromoted: gqlTweet.isPromoted || domTweet?.isPromoted || undefined,
         repliedByOp: gqlTweet.repliedByOp || domTweet?.repliedByOp || undefined,
-        media: gqlTweet.media.length > 0 ? gqlTweet.media : domTweet?.media ?? [],
+        media: gqlTweet.media.length > 0 ? gqlTweet.media : (domTweet?.media ?? []),
         expandedUrls:
-          gqlTweet.expandedUrls.length > 0
-            ? gqlTweet.expandedUrls
-            : domTweet?.expandedUrls ?? [],
+          gqlTweet.expandedUrls.length > 0 ? gqlTweet.expandedUrls : (domTweet?.expandedUrls ?? []),
       }
     : { ...(domTweet as NormalizedTweet), context: currentContext };
 
   const effectiveOpHandle = (focalContext?.authorHandle || focalAuthorHandle || '').toLowerCase();
 
   // Attach focal parent context on TweetDetail reply views if missing
-  if (
-    currentContext === 'replies' &&
-    focalContext &&
-    base.tweetId !== focalContext.tweetId
-  ) {
+  if (currentContext === 'replies' && focalContext && base.tweetId !== focalContext.tweetId) {
     if (!base.parentTweet) {
       base.parentTweet = focalContext;
     }

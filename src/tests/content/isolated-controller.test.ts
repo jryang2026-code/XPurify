@@ -1,16 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isContextScannable, XPurifyContentController } from '@content/isolated';
+import { installMainHook } from '@content/main-hook';
 import { DEFAULT_SETTINGS } from '@shared/constants';
 import { toPublicSettings } from '@shared/storage';
 import {
-  XP_BRIDGE_CHANNEL,
   type BackgroundToContentMessage,
   type NormalizedTweet,
   type RuntimeMessage,
   type TweetEvaluationResult,
+  XP_BRIDGE_CHANNEL,
 } from '@shared/types';
-
-import { XPurifyContentController, isContextScannable } from '@content/isolated';
-import { installMainHook } from '@content/main-hook';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('XPurifyContentController (ISOLATED world)', () => {
   let controller: XPurifyContentController | null = null;
@@ -147,7 +146,9 @@ describe('XPurifyContentController (ISOLATED world)', () => {
       }),
     );
     await new Promise((r) => setTimeout(r, 20));
-    expect(sentMessages.some((m) => m.type === 'REPORT_X_HTTP_ALERT' && m.status === 429)).toBe(true);
+    expect(sentMessages.some((m) => m.type === 'REPORT_X_HTTP_ALERT' && m.status === 429)).toBe(
+      true,
+    );
 
     // Simulate MAIN-world GraphQL tweet ingestion with matching nonce
     const gqlTweet: NormalizedTweet = {
@@ -513,7 +514,11 @@ describe('XPurifyContentController (ISOLATED world)', () => {
         eventOrder.push('TOGGLE_START');
         await toggleGate;
         eventOrder.push('TOGGLE_RESOLVED');
-        return { ok: true, settings: toPublicSettings(DEFAULT_SETTINGS), unprotected: msg.unprotect };
+        return {
+          ok: true,
+          settings: toPublicSettings(DEFAULT_SETTINGS),
+          unprotected: msg.unprotect,
+        };
       }
       return { ok: true };
     });
@@ -534,7 +539,10 @@ describe('XPurifyContentController (ISOLATED world)', () => {
     expect(adPill.querySelector('[data-xp-action="stage-block"]')).toBeNull();
 
     const evaluatedIds = sentMessages
-      .filter((m): m is Extract<RuntimeMessage, { type: 'EVALUATE_TWEETS' }> => m.type === 'EVALUATE_TWEETS')
+      .filter(
+        (m): m is Extract<RuntimeMessage, { type: 'EVALUATE_TWEETS' }> =>
+          m.type === 'EVALUATE_TWEETS',
+      )
       .flatMap((m) => m.tweets.map((t) => t.tweetId));
     expect(evaluatedIds).not.toContain('2026111111111111111');
 
@@ -584,7 +592,9 @@ describe('XPurifyContentController (ISOLATED world)', () => {
     );
     expect(unprotectBtn?.textContent).toBe('开启净化');
 
-    const evalCountBeforeUnprotect = sentMessages.filter((m) => m.type === 'EVALUATE_TWEETS').length;
+    const evalCountBeforeUnprotect = sentMessages.filter(
+      (m) => m.type === 'EVALUATE_TWEETS',
+    ).length;
     eventOrder.length = 0;
     unprotectBtn!.click();
 
@@ -645,7 +655,8 @@ describe('XPurifyContentController (ISOLATED world)', () => {
     await new Promise((r) => setTimeout(r, 240));
 
     const evalMsg = sentMessages.find(
-      (m): m is Extract<RuntimeMessage, { type: 'EVALUATE_TWEETS' }> => m.type === 'EVALUATE_TWEETS',
+      (m): m is Extract<RuntimeMessage, { type: 'EVALUATE_TWEETS' }> =>
+        m.type === 'EVALUATE_TWEETS',
     );
     expect(evalMsg).toBeDefined();
     const sentReply = evalMsg!.tweets.find((t) => t.tweetId === replyId)!;

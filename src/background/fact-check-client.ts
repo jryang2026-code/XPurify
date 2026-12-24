@@ -427,7 +427,8 @@ export async function runFactCheck(
       } else if (response.status === 401) {
         friendly = 'API Key 认证失败（401），请检查设置中的 Gemini Authorization Key。';
       } else if (response.status === 429) {
-        friendly = '联网核查触发速率或每日配额限制（Google Search 默认上限 1,500 次/天），请稍后再试。';
+        friendly =
+          '联网核查触发速率或每日配额限制（Google Search 默认上限 1,500 次/天），请稍后再试。';
       }
 
       return {

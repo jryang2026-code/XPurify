@@ -1,18 +1,9 @@
-import {
-  ChevronRight,
-  EyeOff,
-  Sliders,
-  Sparkles,
-} from 'lucide-react';
 import { INTENSITY_PRESET_CONFIGS } from '@shared/constants';
 import { buildIntensityPresetPatch } from '@shared/storage';
-import type {
-  DeepPartial,
-  ExtensionSettings,
-  FilterIntensityPreset,
-} from '@shared/types';
+import type { DeepPartial, ExtensionSettings, FilterIntensityPreset } from '@shared/types';
 import { SectionCard, ToggleSwitch } from '@ui/shared/components';
 import { formatPercent } from '@ui/shared/runtime';
+import { ChevronRight, EyeOff, Sliders, Sparkles } from 'lucide-react';
 import { CustomRulesSection } from './CustomRulesSection';
 import { DimensionsSection } from './DimensionsSection';
 

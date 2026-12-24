@@ -1,27 +1,9 @@
-import { useState, type FormEvent } from 'react';
-import {
-  Check,
-  Edit3,
-  Plus,
-  Sparkles,
-  Trash2,
-  Wand2,
-  X,
-} from 'lucide-react';
 import { sanitizeRuleId } from '@shared/storage';
-import type {
-  CustomRule,
-  DeepPartial,
-  DimensionAction,
-  ExtensionSettings,
-} from '@shared/types';
-import {
-  EmptyState,
-  ProbabilityPill,
-  SectionCard,
-  ToggleSwitch,
-} from '@ui/shared/components';
+import type { CustomRule, DeepPartial, DimensionAction, ExtensionSettings } from '@shared/types';
+import { EmptyState, ProbabilityPill, SectionCard, ToggleSwitch } from '@ui/shared/components';
 import { formatPercent } from '@ui/shared/runtime';
+import { Check, Edit3, Plus, Sparkles, Trash2, Wand2, X } from 'lucide-react';
+import { type FormEvent, useState } from 'react';
 
 interface CustomRulesSectionProps {
   settings: ExtensionSettings;
@@ -64,11 +46,7 @@ const PRESET_TEMPLATES: readonly PresetTemplate[] = [
   },
 ];
 
-export function CustomRulesSection({
-  settings,
-  onPatch,
-  onNotify,
-}: CustomRulesSectionProps) {
+export function CustomRulesSection({ settings, onPatch, onNotify }: CustomRulesSectionProps) {
   const rules = settings.filter.customRules;
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -109,7 +87,10 @@ export function CustomRulesSection({
             }
           : r,
       );
-      const ok = await onPatch({ filter: { customRules: nextRules } }, `已更新规则「${cleanName}」`);
+      const ok = await onPatch(
+        { filter: { customRules: nextRules } },
+        `已更新规则「${cleanName}」`,
+      );
       if (ok) resetForm();
       return;
     }
@@ -240,10 +221,14 @@ export function CustomRulesSection({
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
             <div className="sm:col-span-8">
-              <label className="mb-1 block text-[11px] font-medium text-slate-300">
+              <label
+                htmlFor="custom-rule-name"
+                className="mb-1 block text-[11px] font-medium text-slate-300"
+              >
                 规则名称
               </label>
               <input
+                id="custom-rule-name"
                 type="text"
                 value={name}
                 data-testid="input-rule-name"
@@ -254,10 +239,14 @@ export function CustomRulesSection({
             </div>
 
             <div className="sm:col-span-4">
-              <label className="mb-1 block text-[11px] font-medium text-slate-300">
+              <label
+                htmlFor="custom-rule-action"
+                className="mb-1 block text-[11px] font-medium text-slate-300"
+              >
                 触发动作
               </label>
               <select
+                id="custom-rule-action"
                 value={action}
                 data-testid="select-rule-action"
                 onChange={(e) => setAction(e.target.value as DimensionAction)}
@@ -270,10 +259,14 @@ export function CustomRulesSection({
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-slate-300">
+            <label
+              htmlFor="custom-rule-instruction"
+              className="mb-1 block text-[11px] font-medium text-slate-300"
+            >
               自然语言判定描述（直接编译为 noul 判定问题）
             </label>
             <textarea
+              id="custom-rule-instruction"
               rows={3}
               value={instruction}
               data-testid="input-rule-instruction"
@@ -326,10 +319,7 @@ export function CustomRulesSection({
       </SectionCard>
 
       {/* Saved Custom Rules List */}
-      <SectionCard
-        title={`已保存的自定义规则 (${rules.length})`}
-        subtitle="可随时启停、调整或删除"
-      >
+      <SectionCard title={`已保存的自定义规则 (${rules.length})`} subtitle="可随时启停、调整或删除">
         {rules.length === 0 ? (
           <EmptyState
             icon={<Wand2 className="h-5 w-5 text-slate-400" />}
@@ -363,9 +353,7 @@ export function CustomRulesSection({
                         {rule.action === 'stage_block' ? '折叠+进拉黑队列' : '仅折叠'}
                       </span>
                     </div>
-                    <p className="text-[11px] leading-relaxed text-slate-400">
-                      {rule.instruction}
-                    </p>
+                    <p className="text-[11px] leading-relaxed text-slate-400">{rule.instruction}</p>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">

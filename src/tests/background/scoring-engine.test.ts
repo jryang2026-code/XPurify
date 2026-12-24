@@ -1,5 +1,4 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DecisionApiError } from '@background/decision-client';
 import type { BuiltDecisionBatch } from '@background/rubric-builder';
 import {
@@ -8,8 +7,8 @@ import {
   fuseTweetAnswers,
 } from '@background/scoring-engine';
 import {
-  DEFAULT_SETTINGS,
   clearAllData,
+  DEFAULT_SETTINGS,
   getAuthorReputation,
   getDailyUsage,
   getStagingQueueItem,
@@ -18,6 +17,7 @@ import {
   resetDbConnectionForTests,
 } from '@shared/index';
 import type { DecisionAnswer, NormalizedTweet } from '@shared/types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 function makeTweet(id: string, overrides: Partial<NormalizedTweet> = {}): NormalizedTweet {
   return {
@@ -197,7 +197,7 @@ describe('background/scoring-engine', () => {
     const answers: Record<string, DecisionAnswer> = {
       genuine_builder: { type: 'noul', noul: 0.89, confidence: 0.89 },
       clickbait_hype: { type: 'noul', noul: 0.76, confidence: 0.76 },
-      implausible_tech: { type: 'noul', noul: 0.50, confidence: 0.50 },
+      implausible_tech: { type: 'noul', noul: 0.5, confidence: 0.5 },
     };
 
     const fused = fuseTweetAnswers({
@@ -318,8 +318,8 @@ describe('background/scoring-engine', () => {
         const hit = mapping.dimensionId === 'clickbait_hype';
         answers[qKey] = {
           type: 'noul',
-          noul: hit ? 0.90 : 0.05,
-          confidence: hit ? 0.90 : 0.95,
+          noul: hit ? 0.9 : 0.05,
+          confidence: hit ? 0.9 : 0.95,
         };
       }
       return {
@@ -390,19 +390,31 @@ describe('background/scoring-engine', () => {
       isReply: true,
       repliedByOp: true,
       text: '买了。谢谢你推荐！',
-      author: { ...makeTweet('rep_op').author, handle: 'happy_customer', handleLower: 'happy_customer' },
+      author: {
+        ...makeTweet('rep_op').author,
+        handle: 'happy_customer',
+        handleLower: 'happy_customer',
+      },
     });
     const pureImageMeme = makeTweet('rep_meme', {
       context: 'replies',
       isReply: true,
       text: '   ',
       media: [{ id: 'm1', kind: 'photo', url: 'https://pbs.twimg.com/media/meme.png' }],
-      author: { ...makeTweet('rep_meme').author, handle: 'meme_poster', handleLower: 'meme_poster' },
+      author: {
+        ...makeTweet('rep_meme').author,
+        handle: 'meme_poster',
+        handleLower: 'meme_poster',
+      },
     });
 
-    const summary = await evaluateTweetsPipeline([promotedAd, opAnsweredReply, pureImageMeme], settings, {
-      decisionCaller: caller,
-    });
+    const summary = await evaluateTweetsPipeline(
+      [promotedAd, opAnsweredReply, pureImageMeme],
+      settings,
+      {
+        decisionCaller: caller,
+      },
+    );
 
     expect(caller).not.toHaveBeenCalled();
 
@@ -452,7 +464,7 @@ describe('background/scoring-engine', () => {
     const res80 = fuseTweetAnswers({
       tweet: reply,
       answersByDimension: {
-        ai_reply_bot: { type: 'noul', noul: 0.80, confidence: 0.80 },
+        ai_reply_bot: { type: 'noul', noul: 0.8, confidence: 0.8 },
       },
       customRuleMap: {},
       settings,

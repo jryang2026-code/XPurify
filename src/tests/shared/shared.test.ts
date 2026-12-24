@@ -1,17 +1,13 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_SETTINGS,
-  GEMINI_API_CONFIG,
-  INTENSITY_PRESET_CONFIGS,
-  SETTINGS_SCHEMA_VERSION,
-  XP_STORAGE_KEYS,
   addHandleToList,
   appendAuditEntry,
   buildIntensityPresetPatch,
   clearAllData,
+  DEFAULT_SETTINGS,
   detectIntensityPreset,
   exportSettingsJson,
+  GEMINI_API_CONFIG,
   getActionWindowCounts,
   getAuthorReputation,
   getBatchExecutionState,
@@ -26,6 +22,7 @@ import {
   getTopRepeatOffenders,
   getTweetDecision,
   getTweetDecisionsBatch,
+  INTENSITY_PRESET_CONFIGS,
   importSettingsJson,
   incrementDailyUsage,
   isCircuitBreakerActive,
@@ -44,6 +41,7 @@ import {
   removeHandleFromList,
   removeStagingQueueItem,
   resetDbConnectionForTests,
+  SETTINGS_SCHEMA_VERSION,
   sanitizeSettings,
   saveSettings,
   setBatchExecutionState,
@@ -52,6 +50,7 @@ import {
   updateSettings,
   updateStagingQueueStatus,
   upsertStagingQueueItem,
+  XP_STORAGE_KEYS,
 } from '@shared/index';
 import type {
   DecisionModelId,
@@ -62,6 +61,7 @@ import type {
   RuntimeMessageResponseMap,
   TweetEvaluationResult,
 } from '@shared/types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ----------------------------------------------------------------------------
 // In-memory chrome.storage.local mock
@@ -311,8 +311,18 @@ describe('shared/storage', () => {
       },
       filter: {
         dimensions: {
-          clickbait_hype: { id: 'clickbait_hype', enabled: true, threshold: 0.72, action: 'collapse' },
-          ai_reply_bot: { id: 'ai_reply_bot', enabled: true, threshold: 0.90, action: 'stage_block' },
+          clickbait_hype: {
+            id: 'clickbait_hype',
+            enabled: true,
+            threshold: 0.72,
+            action: 'collapse',
+          },
+          ai_reply_bot: {
+            id: 'ai_reply_bot',
+            enabled: true,
+            threshold: 0.9,
+            action: 'stage_block',
+          },
         },
         whitelistHandles: ['@Alice_Dev'],
         customRules: [
@@ -344,7 +354,7 @@ describe('shared/storage', () => {
     expect(migrated.api.imageResolution).toBe('medium');
     // v2 customized thresholds MUST remain intact (never re-run v1->v2 rewrite!)
     expect(migrated.filter.dimensions.clickbait_hype.threshold).toBe(0.72);
-    expect(migrated.filter.dimensions.ai_reply_bot.threshold).toBe(0.90);
+    expect(migrated.filter.dimensions.ai_reply_bot.threshold).toBe(0.9);
     expect(migrated.filter.dimensions.ai_reply_bot.action).toBe('stage_block');
     expect(migrated.filter.whitelistHandles).toEqual(['alice_dev']);
     expect(migrated.filter.customRules).toHaveLength(1);
@@ -372,9 +382,9 @@ describe('shared/storage', () => {
     expect(
       sanitizeSettings({ api: { factCheckModel: 'gemini-3.5-flash-lite' } }).api.factCheckModel,
     ).toBe('gemini-3.5-flash-lite');
-    expect(
-      sanitizeSettings({ api: { factCheckModel: 'unknown-model' } }).api.factCheckModel,
-    ).toBe('gemini-helium');
+    expect(sanitizeSettings({ api: { factCheckModel: 'unknown-model' } }).api.factCheckModel).toBe(
+      'gemini-helium',
+    );
 
     const v3Stored = {
       schemaVersion: 3,
@@ -388,7 +398,12 @@ describe('shared/storage', () => {
       },
       filter: {
         dimensions: {
-          clickbait_hype: { id: 'clickbait_hype', enabled: true, threshold: 0.77, action: 'collapse' },
+          clickbait_hype: {
+            id: 'clickbait_hype',
+            enabled: true,
+            threshold: 0.77,
+            action: 'collapse',
+          },
         },
         whitelistHandles: ['@Bob_Eng'],
       },
@@ -418,7 +433,7 @@ describe('shared/storage', () => {
 
   it('applies 3-level intensity presets, detects custom drift, and migrates v4 to v5 cleanly', async () => {
     expect(detectIntensityPreset(DEFAULT_SETTINGS.filter)).toBe('balanced');
-    expect(INTENSITY_PRESET_CONFIGS.gentle.thresholds.ai_reply_bot).toBe(0.90);
+    expect(INTENSITY_PRESET_CONFIGS.gentle.thresholds.ai_reply_bot).toBe(0.9);
     expect(INTENSITY_PRESET_CONFIGS.strict.thresholds.ai_reply_bot).toBe(0.78);
 
     // Preserve user key, custom rule, and dimension enabled/action overrides when applying presets
@@ -436,10 +451,10 @@ describe('shared/storage', () => {
     expect(strictSettings.filter.intensityPreset).toBe('strict');
     expect(strictSettings.filter.calmPillStyle).toBe(true);
     expect(strictSettings.filter.dimensions.clickbait_hype.threshold).toBe(0.56);
-    expect(strictSettings.filter.dimensions.implausible_tech.threshold).toBe(0.60);
+    expect(strictSettings.filter.dimensions.implausible_tech.threshold).toBe(0.6);
     expect(strictSettings.filter.dimensions.rehashed_old_tech.threshold).toBe(0.56);
     expect(strictSettings.filter.dimensions.engagement_bait.threshold).toBe(0.56);
-    expect(strictSettings.filter.dimensions.toxic_shill_slop.threshold).toBe(0.60);
+    expect(strictSettings.filter.dimensions.toxic_shill_slop.threshold).toBe(0.6);
     expect(strictSettings.filter.dimensions.ai_reply_bot.threshold).toBe(0.78);
     expect(strictSettings.filter.builderProtectionThreshold).toBe(0.72);
     expect(strictSettings.filter.dimensions.genuine_builder.threshold).toBe(0.72);
@@ -504,7 +519,12 @@ describe('shared/storage', () => {
         ...v4Untouched.filter,
         dimensions: {
           ...DEFAULT_SETTINGS.filter.dimensions,
-          clickbait_hype: { id: 'clickbait_hype', enabled: true, threshold: 0.71, action: 'collapse' },
+          clickbait_hype: {
+            id: 'clickbait_hype',
+            enabled: true,
+            threshold: 0.71,
+            action: 'collapse',
+          },
         },
       },
     };
@@ -528,13 +548,48 @@ describe('shared/storage', () => {
       api: { geminiApiKey: 'test-gemini-v1-key' },
       filter: {
         dimensions: {
-          clickbait_hype: { id: 'clickbait_hype', enabled: true, threshold: 0.72, action: 'collapse' },
-          implausible_tech: { id: 'implausible_tech', enabled: true, threshold: 0.72, action: 'collapse' },
-          rehashed_old_tech: { id: 'rehashed_old_tech', enabled: true, threshold: 0.75, action: 'collapse' },
-          ai_reply_bot: { id: 'ai_reply_bot', enabled: true, threshold: 0.70, action: 'stage_block' },
-          engagement_bait: { id: 'engagement_bait', enabled: true, threshold: 0.72, action: 'collapse' },
-          toxic_shill_slop: { id: 'toxic_shill_slop', enabled: true, threshold: 0.75, action: 'collapse' },
-          genuine_builder: { id: 'genuine_builder', enabled: true, threshold: 0.65, action: 'collapse' },
+          clickbait_hype: {
+            id: 'clickbait_hype',
+            enabled: true,
+            threshold: 0.72,
+            action: 'collapse',
+          },
+          implausible_tech: {
+            id: 'implausible_tech',
+            enabled: true,
+            threshold: 0.72,
+            action: 'collapse',
+          },
+          rehashed_old_tech: {
+            id: 'rehashed_old_tech',
+            enabled: true,
+            threshold: 0.75,
+            action: 'collapse',
+          },
+          ai_reply_bot: {
+            id: 'ai_reply_bot',
+            enabled: true,
+            threshold: 0.7,
+            action: 'stage_block',
+          },
+          engagement_bait: {
+            id: 'engagement_bait',
+            enabled: true,
+            threshold: 0.72,
+            action: 'collapse',
+          },
+          toxic_shill_slop: {
+            id: 'toxic_shill_slop',
+            enabled: true,
+            threshold: 0.75,
+            action: 'collapse',
+          },
+          genuine_builder: {
+            id: 'genuine_builder',
+            enabled: true,
+            threshold: 0.65,
+            action: 'collapse',
+          },
         },
         scope: {
           scanForYou: true,
@@ -605,7 +660,7 @@ describe('shared/storage', () => {
     const legacyUnversioned = sanitizeSettings({
       filter: {
         dimensions: {
-          ai_reply_bot: { enabled: true, threshold: 0.70, action: 'stage_block' },
+          ai_reply_bot: { enabled: true, threshold: 0.7, action: 'stage_block' },
           clickbait_hype: { enabled: true, threshold: 0.72, action: 'collapse' },
         },
       },
@@ -620,12 +675,12 @@ describe('shared/storage', () => {
       filter: {
         dimensions: {
           clickbait_hype: { enabled: true, threshold: 0.72, action: 'collapse' },
-          ai_reply_bot: { enabled: true, threshold: 0.70, action: 'stage_block' },
+          ai_reply_bot: { enabled: true, threshold: 0.7, action: 'stage_block' },
         },
       },
     });
     expect(explicitV2.filter.dimensions.clickbait_hype.threshold).toBe(0.72);
-    expect(explicitV2.filter.dimensions.ai_reply_bot.threshold).toBe(0.70);
+    expect(explicitV2.filter.dimensions.ai_reply_bot.threshold).toBe(0.7);
     expect(explicitV2.filter.dimensions.ai_reply_bot.action).toBe('stage_block');
   });
 
@@ -756,7 +811,11 @@ describe('shared/db', () => {
 
   it('stores, batch-reads, lists hidden, and TTL-prunes tweet decisions', async () => {
     const t1 = makeDecision('101', { evaluatedAt: 1_000, action: 'collapse' });
-    const t2 = makeDecision('102', { evaluatedAt: 5_000, action: 'keep', primaryReason: undefined });
+    const t2 = makeDecision('102', {
+      evaluatedAt: 5_000,
+      action: 'keep',
+      primaryReason: undefined,
+    });
     const t3 = makeDecision('103', { evaluatedAt: 9_000, action: 'stage_block' });
 
     await putTweetDecision(t1);

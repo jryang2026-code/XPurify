@@ -90,7 +90,9 @@ article.xp-article-blurred {
   opacity: 0.34;
   pointer-events: none;
   user-select: none;
-  transition: filter 0.18s ease, opacity 0.18s ease;
+  transition:
+    filter 0.18s ease,
+    opacity 0.18s ease;
 }
 
 .xp-full-hide-line {
@@ -120,11 +122,14 @@ article.xp-article-blurred {
   background: var(--xp-bg);
   border: 1px solid var(--xp-border);
   color: var(--xp-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
-    "Microsoft YaHei", sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei",
+    sans-serif;
   font-size: 12px;
   line-height: 1.3;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .xp-pill-bar:hover {
@@ -337,7 +342,10 @@ article.xp-article-blurred {
   line-height: 1;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    border-color 0.14s ease;
 }
 
 .xp-btn:disabled {
@@ -419,8 +427,9 @@ article.xp-article-blurred {
   align-items: center;
   gap: 6px;
   pointer-events: none;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
-    "Microsoft YaHei", sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei",
+    sans-serif;
 }
 
 div[role="article"] > .xp-hover-bar {
@@ -444,8 +453,9 @@ div[role="article"] > .xp-hover-bar {
   background: var(--xp-emerald-bg);
   color: var(--xp-emerald);
   border: 1px solid rgba(34, 197, 94, 0.28);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
-    "Microsoft YaHei", sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei",
+    sans-serif;
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1.3;
@@ -465,7 +475,9 @@ div[role="article"] > .xp-hover-bar {
   opacity: 0;
   transform: translateY(-2px);
   pointer-events: none;
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
 }
 
 div[data-testid="cellInnerDiv"].xp-cell-has-hover:hover .xp-hover-controls,
@@ -495,8 +507,9 @@ div[role="article"].xp-cell-has-hover:hover .xp-builder-badge {
   background: var(--xp-bg-elevated);
   border: 1px solid var(--xp-border-strong);
   color: var(--xp-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
-    "Microsoft YaHei", sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei",
+    sans-serif;
   font-size: 12.5px;
   line-height: 1.5;
 }
@@ -609,7 +622,9 @@ div[role="article"].xp-cell-has-hover:hover .xp-builder-badge {
   color: var(--xp-accent);
   text-decoration: none;
   font-size: 11px;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition:
+    border-color 0.14s ease,
+    background-color 0.14s ease;
 }
 
 .xp-fc-citation-link:hover {

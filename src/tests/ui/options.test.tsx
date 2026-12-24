@@ -1,14 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeSettingsPatch } from '@shared/storage';
 import { OptionsApp } from '@ui/options/OptionsApp';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clickEl,
   createMockSettings,
   createMockSnapshot,
   installChromeMock,
+  type RenderedHarness,
   renderUi,
   setInputValue,
-  type RenderedHarness,
 } from './testUtils';
 
 let harness: RenderedHarness | null = null;
@@ -341,14 +341,14 @@ describe('OptionsApp (v0.4 Calm Focus 3-Tab Studio)', () => {
 
     harness = await renderUi(<OptionsApp />);
     expect(
-      harness.container.querySelector('[data-testid="btn-intensity-balanced"]')?.getAttribute(
-        'aria-pressed',
-      ),
+      harness.container
+        .querySelector('[data-testid="btn-intensity-balanced"]')
+        ?.getAttribute('aria-pressed'),
     ).toBe('true');
     expect(
-      harness.container.querySelector('[data-testid="toggle-calm-pill-style"]')?.getAttribute(
-        'aria-checked',
-      ),
+      harness.container
+        .querySelector('[data-testid="toggle-calm-pill-style"]')
+        ?.getAttribute('aria-checked'),
     ).toBe('true');
     await harness.unmount();
     harness = null;
@@ -364,8 +364,7 @@ describe('OptionsApp (v0.4 Calm Focus 3-Tab Studio)', () => {
       harness.container.querySelector('[data-testid="badge-intensity-custom"]')?.textContent,
     ).toBe('自定义');
     expect(
-      harness.container
-        .querySelector('[data-testid="drawer-advanced-dimensions"] summary')
+      harness.container.querySelector('[data-testid="drawer-advanced-dimensions"] summary')
         ?.textContent,
     ).toContain('自定义阈值');
   });

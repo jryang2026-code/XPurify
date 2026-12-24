@@ -1,5 +1,6 @@
 import {
   ALL_BUILT_IN_DIMENSION_IDS,
+  createDefaultDimensions,
   DEFAULT_BATCH_EXECUTION_STATE,
   DEFAULT_CIRCUIT_BREAKER_STATE,
   DEFAULT_SETTINGS,
@@ -9,7 +10,6 @@ import {
   SAFETY_LIMIT_BOUNDS,
   SETTINGS_SCHEMA_VERSION,
   XP_STORAGE_KEYS,
-  createDefaultDimensions,
 } from './constants';
 import type {
   ApiTierMode,
@@ -122,7 +122,7 @@ const V1_DIMENSION_DEFAULTS: Partial<
   clickbait_hype: { threshold: 0.72, action: 'collapse' },
   implausible_tech: { threshold: 0.72, action: 'collapse' },
   rehashed_old_tech: { threshold: 0.75, action: 'collapse' },
-  ai_reply_bot: { threshold: 0.70, action: 'stage_block' },
+  ai_reply_bot: { threshold: 0.7, action: 'stage_block' },
   engagement_bait: { threshold: 0.72, action: 'collapse' },
   toxic_shill_slop: { threshold: 0.75, action: 'collapse' },
 };
@@ -239,8 +239,7 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
       ? root.schemaVersion
       : undefined;
   const hasRawDimensions = Object.keys(rawDimensions).length > 0;
-  const shouldMigrateV1ToV2 =
-    rawVersion === 1 || (rawVersion === undefined && hasRawDimensions);
+  const shouldMigrateV1ToV2 = rawVersion === 1 || (rawVersion === undefined && hasRawDimensions);
 
   const defaultDims = createDefaultDimensions();
   const dimensions = {} as Record<BuiltInDimensionId, DimensionConfig>;
@@ -263,8 +262,7 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
         const matchedV1Threshold =
           typeof incoming.threshold === 'number' &&
           Math.abs(threshold - v1Default.threshold) < 1e-6;
-        const matchedV1Action =
-          incoming.action === undefined || action === v1Default.action;
+        const matchedV1Action = incoming.action === undefined || action === v1Default.action;
 
         if (id === 'ai_reply_bot') {
           if (matchedV1Threshold && matchedV1Action) {
@@ -305,10 +303,7 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
     dimensions,
     builderProtectionThreshold,
   });
-  const calmPillStyle = asBool(
-    rawFilter.calmPillStyle,
-    DEFAULT_SETTINGS.filter.calmPillStyle,
-  );
+  const calmPillStyle = asBool(rawFilter.calmPillStyle, DEFAULT_SETTINGS.filter.calmPillStyle);
 
   const minDelaySec = clampInt(
     rawSafety.minDelaySec,
@@ -349,9 +344,7 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
         DEFAULT_SETTINGS.api.maxImagesPerTweet,
       ),
       factCheckModel: asEnum(
-        rawApi.factCheckModel === 'gemini-4-hydrogen'
-          ? 'gemini-helium'
-          : rawApi.factCheckModel,
+        rawApi.factCheckModel === 'gemini-4-hydrogen' ? 'gemini-helium' : rawApi.factCheckModel,
         VALID_FACT_CHECK_MODELS,
         DEFAULT_SETTINGS.api.factCheckModel,
       ),
@@ -365,12 +358,7 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
         60000,
         DEFAULT_SETTINGS.api.requestTimeoutMs,
       ),
-      cacheTtlHours: clampInt(
-        rawApi.cacheTtlHours,
-        1,
-        720,
-        DEFAULT_SETTINGS.api.cacheTtlHours,
-      ),
+      cacheTtlHours: clampInt(rawApi.cacheTtlHours, 1, 720, DEFAULT_SETTINGS.api.cacheTtlHours),
     },
     filter: {
       displayMode: asEnum(
@@ -404,10 +392,7 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
       scope: {
         scanForYou: asBool(rawScope.scanForYou, DEFAULT_SETTINGS.filter.scope.scanForYou),
         scanReplies: asBool(rawScope.scanReplies, DEFAULT_SETTINGS.filter.scope.scanReplies),
-        scanFollowing: asBool(
-          rawScope.scanFollowing,
-          DEFAULT_SETTINGS.filter.scope.scanFollowing,
-        ),
+        scanFollowing: asBool(rawScope.scanFollowing, DEFAULT_SETTINGS.filter.scope.scanFollowing),
         scanSearch: asBool(rawScope.scanSearch, DEFAULT_SETTINGS.filter.scope.scanSearch),
         protectFollowing: asBool(
           rawScope.protectFollowing,
@@ -460,10 +445,7 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
         rawSafety.allowOffscreenHelperTab,
         DEFAULT_SETTINGS.safety.allowOffscreenHelperTab,
       ),
-      showBadgeCount: asBool(
-        rawSafety.showBadgeCount,
-        DEFAULT_SETTINGS.safety.showBadgeCount,
-      ),
+      showBadgeCount: asBool(rawSafety.showBadgeCount, DEFAULT_SETTINGS.safety.showBadgeCount),
     },
   };
 }
@@ -650,10 +632,7 @@ export async function updateSettings(
   return saveSettings(next);
 }
 
-export type HandleListKey =
-  | 'whitelistHandles'
-  | 'unprotectedFollowingHandles'
-  | 'localMuteHandles';
+export type HandleListKey = 'whitelistHandles' | 'unprotectedFollowingHandles' | 'localMuteHandles';
 
 export async function addHandleToList(
   listKey: HandleListKey,
@@ -736,10 +715,7 @@ export async function setCircuitBreakerState(state: CircuitBreakerState): Promis
   await storage.set({ [XP_STORAGE_KEYS.CIRCUIT_BREAKER]: state });
 }
 
-export function isCircuitBreakerActive(
-  state: CircuitBreakerState,
-  nowMs = Date.now(),
-): boolean {
+export function isCircuitBreakerActive(state: CircuitBreakerState, nowMs = Date.now()): boolean {
   if (!state.tripped) return false;
   if (typeof state.resumeAt === 'number' && nowMs >= state.resumeAt) return false;
   return true;

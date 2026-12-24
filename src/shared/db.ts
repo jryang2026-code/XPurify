@@ -1,10 +1,5 @@
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb';
-import {
-  XP_DB_NAME,
-  XP_DB_STORES,
-  XP_DB_VERSION,
-  createEmptyDailyUsage,
-} from './constants';
+import { createEmptyDailyUsage, XP_DB_NAME, XP_DB_STORES, XP_DB_VERSION } from './constants';
 import { normalizeHandle } from './storage';
 import type {
   ActionAuditEntry,
@@ -261,9 +256,7 @@ export async function clearFactChecks(): Promise<void> {
 // 3. Author Reputation & Repeat-Offender Tracking (`author_reputation`)
 // ----------------------------------------------------------------------------
 
-export async function getAuthorReputation(
-  handle: string,
-): Promise<AuthorReputation | undefined> {
+export async function getAuthorReputation(handle: string): Promise<AuthorReputation | undefined> {
   const key = normalizeHandle(handle);
   if (!key) return undefined;
   const db = await getDb();
@@ -321,9 +314,7 @@ export async function recordAuthorFlag(
     prevAutoMuted || (params.autoLocalMute && nextFlagged >= params.repeatThreshold);
   const justAutoLocalMuted = !prevAutoMuted && nextAutoMuted;
 
-  const reasons = [params.reason, ...(existing?.sampleReasons ?? [])]
-    .filter(Boolean)
-    .slice(0, 5);
+  const reasons = [params.reason, ...(existing?.sampleReasons ?? [])].filter(Boolean).slice(0, 5);
 
   const updated: AuthorReputation = {
     handleLower,
@@ -390,10 +381,7 @@ export async function recordAuthorTrust(params: {
   return updated;
 }
 
-export async function getTopRepeatOffenders(
-  limit = 30,
-  minFlags = 2,
-): Promise<AuthorReputation[]> {
+export async function getTopRepeatOffenders(limit = 30, minFlags = 2): Promise<AuthorReputation[]> {
   const db = await getDb();
   const tx = db.transaction(XP_DB_STORES.AUTHOR_REPUTATION, 'readonly');
   const index = tx.store.index('by_flaggedCount');
@@ -411,9 +399,7 @@ export async function getTopRepeatOffenders(
 // 4. Side Panel Staging Queue (`staging_queue`)
 // ----------------------------------------------------------------------------
 
-export async function getStagingQueueItem(
-  handle: string,
-): Promise<StagingQueueItem | undefined> {
+export async function getStagingQueueItem(handle: string): Promise<StagingQueueItem | undefined> {
   const key = normalizeHandle(handle);
   if (!key) return undefined;
   const db = await getDb();
@@ -445,10 +431,8 @@ export async function upsertStagingQueueItem(
   const tx = db.transaction(XP_DB_STORES.STAGING_QUEUE, 'readwrite');
   const existing = await tx.store.get(handleLower);
 
-  const isTerminal =
-    existing && (existing.status === 'blocked' || existing.status === 'muted');
-  const nextStatus: StagingQueueStatus =
-    input.status ?? (isTerminal ? existing.status : 'pending');
+  const isTerminal = existing && (existing.status === 'blocked' || existing.status === 'muted');
+  const nextStatus: StagingQueueStatus = input.status ?? (isTerminal ? existing.status : 'pending');
 
   const item: StagingQueueItem = {
     handleLower,
@@ -610,7 +594,10 @@ export async function incrementDailyUsage(
   return updated;
 }
 
-export async function getRecentDailyUsage(days = 7, nowMs = Date.now()): Promise<DailyUsageStats[]> {
+export async function getRecentDailyUsage(
+  days = 7,
+  nowMs = Date.now(),
+): Promise<DailyUsageStats[]> {
   const dateKeys: string[] = [];
   for (let i = days - 1; i >= 0; i--) {
     dateKeys.push(getLocalDateKey(nowMs - i * 24 * 60 * 60 * 1000));

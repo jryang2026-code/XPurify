@@ -217,10 +217,7 @@ function extractGroundingLinksFromHtml(
   }
 }
 
-function buildSafeSearchGroundingChips(
-  doc: Document,
-  result: FactCheckResult,
-): HTMLElement | null {
+function buildSafeSearchGroundingChips(doc: Document, result: FactCheckResult): HTMLElement | null {
   const links: Array<{ label: string; href: string }> = [];
   const seen = new Set<string>();
 
@@ -369,8 +366,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
     evaluation !== undefined &&
     (evaluation.action === 'collapse' || evaluation.action === 'stage_block');
   const isStaged =
-    evaluation?.action === 'stage_block' ||
-    Boolean(stagedHandles?.has(tweet.author.handleLower));
+    evaluation?.action === 'stage_block' || Boolean(stagedHandles?.has(tweet.author.handleLower));
 
   if (isFlagged && evaluation) {
     cell.classList.remove('xp-cell-has-hover');
@@ -544,9 +540,7 @@ function buildCollapsedPillBar(
       doc,
       isStaged ? '已入队' : '拉黑',
       isStaged ? 'xp-btn-staged' : 'xp-btn-danger',
-      isStaged
-        ? '已在侧边栏待拉黑队列中'
-        : `将 @${tweet.author.handle} 加入侧边栏待拉黑审核队列`,
+      isStaged ? '已在侧边栏待拉黑队列中' : `将 @${tweet.author.handle} 加入侧边栏待拉黑审核队列`,
       (btn) => {
         btn.textContent = '已入队';
         btn.classList.add('xp-btn-staged');
@@ -732,12 +726,8 @@ function buildFactCheckCard(
     headerActions.appendChild(retryBtn);
   }
 
-  const closeBtn = createActionButton(
-    doc,
-    '×',
-    'xp-btn-close',
-    '关闭核查卡片',
-    () => callbacks.onDismissFactCheck(tweet.tweetId),
+  const closeBtn = createActionButton(doc, '×', 'xp-btn-close', '关闭核查卡片', () =>
+    callbacks.onDismissFactCheck(tweet.tweetId),
   );
   closeBtn.dataset.xpAction = 'fact-check-close';
   headerActions.appendChild(closeBtn);

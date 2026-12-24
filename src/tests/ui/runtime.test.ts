@@ -1,4 +1,3 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   formatCountdown,
   formatPercent,
@@ -8,6 +7,7 @@ import {
   scrollToTweetOrOpen,
   sendRuntimeMessage,
 } from '@ui/shared/runtime';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMockSettings, installChromeMock } from './testUtils';
 
 afterEach(() => {
@@ -55,7 +55,10 @@ describe('UI runtime IPC wrapper & formatters', () => {
       },
     });
 
-    const res = await sendRuntimeMessage({ type: 'TEST_API_KEY', apiKey: 'test-gemini-auth-key-001' });
+    const res = await sendRuntimeMessage({
+      type: 'TEST_API_KEY',
+      apiKey: 'test-gemini-auth-key-001',
+    });
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.data.valid).toBe(true);
@@ -78,11 +81,7 @@ describe('UI runtime IPC wrapper & formatters', () => {
   it('preserves chrome.runtime and chrome.tabs `this` receiver to prevent Illegal invocation', async () => {
     const runtimeObj = {
       lastError: undefined as { message: string } | undefined,
-      sendMessage(
-        this: unknown,
-        _msg: unknown,
-        cb: (resp: unknown) => void,
-      ) {
+      sendMessage(this: unknown, _msg: unknown, cb: (resp: unknown) => void) {
         if (this !== runtimeObj) {
           throw new TypeError('Illegal invocation: chrome.runtime.sendMessage');
         }
@@ -91,22 +90,13 @@ describe('UI runtime IPC wrapper & formatters', () => {
     };
 
     const tabsObj = {
-      query(
-        this: unknown,
-        _info: unknown,
-        cb: (tabs: chrome.tabs.Tab[]) => void,
-      ) {
+      query(this: unknown, _info: unknown, cb: (tabs: chrome.tabs.Tab[]) => void) {
         if (this !== tabsObj) {
           throw new TypeError('Illegal invocation: chrome.tabs.query');
         }
         cb([{ id: 77, windowId: 9, url: 'https://x.com/home' } as chrome.tabs.Tab]);
       },
-      sendMessage(
-        this: unknown,
-        _tabId: number,
-        _msg: unknown,
-        cb: (resp: unknown) => void,
-      ) {
+      sendMessage(this: unknown, _tabId: number, _msg: unknown, cb: (resp: unknown) => void) {
         if (this !== tabsObj) {
           throw new TypeError('Illegal invocation: chrome.tabs.sendMessage');
         }
