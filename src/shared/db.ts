@@ -577,7 +577,9 @@ export function getLocalDateKey(nowMs = Date.now()): string {
 export async function getDailyUsage(dateKey = getLocalDateKey()): Promise<DailyUsageStats> {
   const db = await getDb();
   const existing = await db.get(XP_DB_STORES.DAILY_USAGE, dateKey);
-  return existing ?? createEmptyDailyUsage(dateKey);
+  return existing
+    ? { ...existing, aiBotsCaught: existing.aiBotsCaught ?? 0 }
+    : createEmptyDailyUsage(dateKey);
 }
 
 export async function incrementDailyUsage(
@@ -597,6 +599,7 @@ export async function incrementDailyUsage(
     cacheHits: existing.cacheHits + (delta.cacheHits ?? 0),
     localMuteHits: existing.localMuteHits + (delta.localMuteHits ?? 0),
     hiddenTweets: existing.hiddenTweets + (delta.hiddenTweets ?? 0),
+    aiBotsCaught: (existing.aiBotsCaught ?? 0) + (delta.aiBotsCaught ?? 0),
     stagedAuthors: existing.stagedAuthors + (delta.stagedAuthors ?? 0),
     nativeBlocksExecuted: existing.nativeBlocksExecuted + (delta.nativeBlocksExecuted ?? 0),
     nativeMutesExecuted: existing.nativeMutesExecuted + (delta.nativeMutesExecuted ?? 0),
@@ -620,7 +623,10 @@ export async function getRecentDailyUsage(days = 7, nowMs = Date.now()): Promise
   const rows = await Promise.all(dateKeys.map((key) => tx.store.get(key)));
   await tx.done;
 
-  return dateKeys.map((key, idx) => rows[idx] ?? createEmptyDailyUsage(key));
+  return dateKeys.map((key, idx) => {
+    const row = rows[idx];
+    return row ? { ...row, aiBotsCaught: row.aiBotsCaught ?? 0 } : createEmptyDailyUsage(key);
+  });
 }
 
 export async function clearAllData(): Promise<void> {

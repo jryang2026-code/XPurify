@@ -8,6 +8,7 @@ import {
 } from '@shared/db';
 import {
   addHandleToList,
+  countActionableQueueItems,
   getActionWindowCounts,
   getBatchExecutionState,
   getCircuitBreakerState,
@@ -123,8 +124,8 @@ export async function refreshActionBadge(nowMs = Date.now()): Promise<void> {
       return;
     }
 
-    const pending = await listStagingQueue(['pending', 'in_progress']);
-    const count = pending.length;
+    const queueItems = await listStagingQueue();
+    const count = countActionableQueueItems(queueItems);
     if (count > 0) {
       await chrome.action.setBadgeText({ text: count > 99 ? '99+' : String(count) });
       if (chrome.action.setBadgeBackgroundColor) {

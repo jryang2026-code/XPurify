@@ -29,6 +29,7 @@ import type {
   ImageResolutionMode,
   NativeActionPreference,
   PublicExtensionSettings,
+  StagingQueueItem,
 } from './types';
 
 // ----------------------------------------------------------------------------
@@ -51,6 +52,22 @@ export function normalizeHandleList(handles: unknown): string[] {
     out.push(norm);
   }
   return out;
+}
+
+/**
+ * Counts staging queue entries that still require user review or retry
+ * (`pending` and `failed`). Shared across Popup, Side Panel, and toolbar badge.
+ */
+export function countActionableQueueItems(
+  items: readonly Pick<StagingQueueItem, 'status'>[],
+): number {
+  let count = 0;
+  for (const item of items) {
+    if (item.status === 'pending' || item.status === 'failed') {
+      count++;
+    }
+  }
+  return count;
 }
 
 export function clampNumber(value: unknown, min: number, max: number, fallback: number): number {

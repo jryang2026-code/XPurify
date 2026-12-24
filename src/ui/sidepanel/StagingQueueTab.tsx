@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Ban,
   CheckSquare,
   Clock,
@@ -100,6 +101,7 @@ export function StagingQueueTab({
   const [showAllStatuses, setShowAllStatuses] = useState(false);
   const [busyHandle, setBusyHandle] = useState<string | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
+  const [pendingConfirmAction, setPendingConfirmAction] = useState<'block' | 'mute' | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const batchActive = batchState.running || batchState.paused;
@@ -151,11 +153,22 @@ export function StagingQueueTab({
     }
   };
 
-  const targetHandles =
-    validSelected.length > 0 ? validSelected : actionableItems.map((it) => it.handleLower);
+  const targetHandles = validSelected;
+  const selectedCount = validSelected.length;
+  const activeConfirmAction =
+    pendingConfirmAction && selectedCount > 0 && !batchActive && !breakerActive
+      ? pendingConfirmAction
+      : null;
+
+  useEffect(() => {
+    if (pendingConfirmAction && (selectedCount === 0 || batchActive || breakerActive)) {
+      setPendingConfirmAction(null);
+    }
+  }, [pendingConfirmAction, selectedCount, batchActive, breakerActive]);
 
   const handleStartBatch = async (actionType: NativeActionPreference) => {
     if (targetHandles.length === 0) return;
+    setPendingConfirmAction(null);
     setBatchBusy(true);
     const res = await onStartBatch(actionType, targetHandles);
     setBatchBusy(false);
@@ -219,6 +232,8 @@ export function StagingQueueTab({
     100,
     Math.round((batchState.actionsLast15Min / safety.window15MinLimit) * 100),
   );
+  const remainingDailyQuota = Math.max(0, safety.dailyBlockLimit - batchState.actionsToday);
+  const remaining15MinQuota = Math.max(0, safety.window15MinLimit - batchState.actionsLast15Min);
   const progressPct =
     batchState.totalCount > 0
       ? Math.min(
@@ -408,13 +423,19 @@ export function StagingQueueTab({
             data-testid="btn-batch-block"
             title="批量执行 X 原生拉黑（遵守安全间隔与限额保护）"
             disabled={
-              batchBusy || batchActive || breakerActive || targetHandles.length === 0
+              batchBusy || batchActive || breakerActive || selectedCount === 0
             }
-            onClick={() => void handleStartBatch('block')}
-            className="inline-flex cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/35 bg-rose-500/15 px-1.5 py-1.5 text-[11px] font-medium text-rose-200 transition hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+            onClick={() => setPendingConfirmAction('block')}
+            className={`inline-flex cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-1.5 py-1.5 text-[11px] font-medium text-rose-200 transition hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-40 ${
+              activeConfirmAction === 'block'
+                ? 'border-rose-400/70 bg-rose-500/30'
+                : 'border-rose-500/35 bg-rose-500/15'
+            }`}
           >
             <Ban className="h-3 w-3 shrink-0" />
-            <span>批量拉黑</span>
+            <span className="xp-tabular">
+              {selectedCount > 0 ? `批量拉黑 (${selectedCount})` : '批量拉黑'}
+            </span>
           </button>
 
           <button
@@ -422,27 +443,108 @@ export function StagingQueueTab({
             data-testid="btn-batch-mute"
             title="批量执行 X 原生静音 Mute（遵守安全间隔保护）"
             disabled={
-              batchBusy || batchActive || breakerActive || targetHandles.length === 0
+              batchBusy || batchActive || breakerActive || selectedCount === 0
             }
-            onClick={() => void handleStartBatch('mute')}
-            className="inline-flex cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/35 bg-amber-500/15 px-1.5 py-1.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+            onClick={() => setPendingConfirmAction('mute')}
+            className={`inline-flex cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-1.5 py-1.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40 ${
+              activeConfirmAction === 'mute'
+                ? 'border-amber-400/70 bg-amber-500/30'
+                : 'border-amber-500/35 bg-amber-500/15'
+            }`}
           >
             <VolumeX className="h-3 w-3 shrink-0" />
-            <span>批量静音</span>
+            <span className="xp-tabular">
+              {selectedCount > 0 ? `批量静音 (${selectedCount})` : '批量静音'}
+            </span>
           </button>
 
           <button
             type="button"
             data-testid="btn-batch-local-mute"
             title="批量仅本地屏蔽：0 X接口风控、0 API费用"
-            disabled={batchBusy || batchActive || targetHandles.length === 0}
+            disabled={batchBusy || batchActive || selectedCount === 0}
             onClick={() => void handleStartBatch('local_mute')}
             className="inline-flex cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-sky-500/35 bg-sky-500/15 px-1.5 py-1.5 text-[11px] font-medium text-sky-200 transition hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <EyeOff className="h-3 w-3 shrink-0" />
-            <span>本地屏蔽(0风控)</span>
+            <span className="xp-tabular">
+              {selectedCount > 0 ? `本地屏蔽 (${selectedCount})` : '本地屏蔽(0风控)'}
+            </span>
           </button>
         </div>
+
+        {/* Inline Two-Step Confirmation Panel for Native Block / Mute */}
+        {activeConfirmAction ? (
+          <div
+            data-testid="batch-confirm-bar"
+            role="region"
+            aria-label="批量原生操作确认"
+            className={`rounded-lg border p-2.5 text-[11px] space-y-2 ${
+              activeConfirmAction === 'block'
+                ? 'border-rose-500/40 bg-rose-950/35 text-rose-100'
+                : 'border-amber-500/40 bg-amber-950/35 text-amber-100'
+            }`}
+          >
+            <div className="flex items-start gap-1.5">
+              <AlertTriangle
+                className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                  activeConfirmAction === 'block' ? 'text-rose-400' : 'text-amber-400'
+                }`}
+              />
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="font-medium leading-snug">
+                  确认对 <strong className="xp-tabular">{selectedCount}</strong> 个账号执行{' '}
+                  <strong>{ACTION_TYPE_LABELS[activeConfirmAction]}</strong>？
+                </p>
+                <p className="xp-tabular text-[10px] text-slate-300">
+                  剩余配额：今日{' '}
+                  <strong
+                    className={
+                      remainingDailyQuota < selectedCount ? 'text-amber-300' : 'text-slate-100'
+                    }
+                  >
+                    {remainingDailyQuota}/{safety.dailyBlockLimit}
+                  </strong>
+                  {' · '}15分钟{' '}
+                  <strong
+                    className={
+                      remaining15MinQuota < selectedCount ? 'text-amber-300' : 'text-slate-100'
+                    }
+                  >
+                    {remaining15MinQuota}/{safety.window15MinLimit}
+                  </strong>
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="btn-confirm-batch"
+                disabled={batchBusy}
+                onClick={() => void handleStartBatch(activeConfirmAction)}
+                className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  activeConfirmAction === 'block'
+                    ? 'bg-rose-500/30 text-rose-100 ring-1 ring-rose-400/50 hover:bg-rose-500/40'
+                    : 'bg-amber-500/30 text-amber-100 ring-1 ring-amber-400/50 hover:bg-amber-500/40'
+                }`}
+              >
+                <span className="xp-tabular">
+                  {activeConfirmAction === 'block'
+                    ? `确认拉黑 (${selectedCount})`
+                    : `确认静音 (${selectedCount})`}
+                </span>
+              </button>
+              <button
+                type="button"
+                data-testid="btn-cancel-batch-confirm"
+                onClick={() => setPendingConfirmAction(null)}
+                className="inline-flex cursor-pointer items-center justify-center rounded-md border border-slate-700/80 bg-slate-800/70 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-slate-700/80 hover:text-slate-100"
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* Queue Item List */}
