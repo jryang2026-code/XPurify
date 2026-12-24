@@ -50,6 +50,7 @@ describe('Centralized high-contrast focus styles', () => {
       'src/ui/options/ScopeDisplaySection.tsx',
       'src/ui/options/DataMaintenanceSection.tsx',
       'src/ui/sidepanel/AuthorsAndListsTab.tsx',
+      'src/ui/shared/HandleListEditor.tsx',
       'src/ui/shared/components.tsx',
     ];
 
