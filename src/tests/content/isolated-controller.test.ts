@@ -1046,4 +1046,269 @@ describe('XPurifyContentController (ISOLATED world)', () => {
       window.postMessage = originalPostMessage;
     }
   });
+
+  it('dispatches 16 home tweets in parallel waves and renders faster batches before slow batches finish', async () => {
+    window.history.replaceState({}, '', '/home');
+    const cellsHtml = Array.from({ length: 16 }, (_, i) => {
+      const id = `7000${String(i + 1).padStart(2, '0')}`;
+      return `
+        <div data-testid="cellInnerDiv" id="cell-${id}">
+          <article data-testid="tweet">
+            <div data-testid="User-Name"><span>User ${i}</span><span>@user_${i}</span></div>
+            <a href="/user_${i}/status/${id}"><time datetime="2026-12-14T11:00:00Z">1m</time></a>
+            <div data-testid="tweetText">BREAKING hype post number ${i}</div>
+          </article>
+        </div>
+      `;
+    }).join('');
+    document.body.innerHTML = `
+      <div role="tablist">
+        <a role="tab" aria-selected="true">For you</a>
+        <a role="tab" aria-selected="false">Following</a>
+      </div>
+      ${cellsHtml}
+    `;
+
+    let activeCalls = 0;
+    let maxConcurrentCalls = 0;
+    const pendingBatches: Array<{
+      tweets: NormalizedTweet[];
+      resolve: () => void;
+    }> = [];
+
+    const makeCollapseResponse = (tweets: NormalizedTweet[]) => {
+      const results: Record<string, TweetEvaluationResult> = {};
+      for (const t of tweets) {
+        results[t.tweetId] = {
+          tweetId: t.tweetId,
+          authorHandle: t.author.handle,
+          authorHandleLower: t.author.handleLower,
+          authorDisplayName: t.author.displayName,
+          tweetSnippet: t.text.slice(0, 100),
+          context: t.context,
+          action: 'collapse',
+          source: 'gemini_decision',
+          primaryReason: '博眼球 / 标题党',
+          primaryDimensionId: 'clickbait_hype',
+          primaryProbability: 0.91,
+          scores: [],
+          evaluatedAt: Date.now(),
+        };
+      }
+      return { ok: true, results, queuedIds: [] };
+    };
+
+    const sendMock = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>;
+    sendMock.mockImplementation(async (msg: RuntimeMessage) => {
+      sentMessages.push(msg);
+      if (msg.type === 'GET_PUBLIC_SETTINGS') {
+        const pub = toPublicSettings(DEFAULT_SETTINGS);
+        return { ok: true, settings: { ...pub, api: { ...pub.api, apiTier: 'paid', hasApiKey: true } } };
+      }
+      if (msg.type === 'EVALUATE_TWEETS') {
+        activeCalls++;
+        if (activeCalls > maxConcurrentCalls) maxConcurrentCalls = activeCalls;
+
+        await new Promise<void>((resolve) => {
+          pendingBatches.push({ tweets: msg.tweets, resolve });
+        });
+
+        activeCalls--;
+        return makeCollapseResponse(msg.tweets);
+      }
+      return { ok: true };
+    });
+
+    controller = new XPurifyContentController(document, window);
+    controller.start();
+
+    // Wait for debounce flush (150ms) so parallel EVALUATE_TWEETS calls are dispatched
+    await new Promise((r) => setTimeout(r, 220));
+
+    // Must dispatch multiple batches concurrently (fails immediately if serial awaits return)
+    expect(pendingBatches.length).toBe(4);
+    expect(maxConcurrentCalls).toBeGreaterThan(1);
+
+    // Resolve batch #2 (fast) while batch #1 (slow) is still pending
+    const slowBatch = pendingBatches[0]!;
+    const fastBatch = pendingBatches[1]!;
+    fastBatch.resolve();
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Fast batch tweets MUST render collapsed immediately while slow batch is still in flight
+    for (const t of fastBatch.tweets) {
+      const cell = document.getElementById(`cell-${t.tweetId}`)!;
+      const article = cell.querySelector<HTMLElement>('article[data-testid="tweet"]')!;
+      expect(article.classList.contains('xp-article-collapsed')).toBe(true);
+      expect(cell.querySelector('[data-xp-role="pill-bar"]')).not.toBeNull();
+    }
+    for (const t of slowBatch.tweets) {
+      const cell = document.getElementById(`cell-${t.tweetId}`)!;
+      const article = cell.querySelector<HTMLElement>('article[data-testid="tweet"]')!;
+      expect(article.classList.contains('xp-article-collapsed')).toBe(false);
+    }
+
+    // Resolve remaining batches and verify all 16 tweets collapse
+    slowBatch.resolve();
+    pendingBatches[2]!.resolve();
+    pendingBatches[3]!.resolve();
+    await new Promise((r) => setTimeout(r, 30));
+
+    for (let i = 0; i < 16; i++) {
+      const id = `7000${String(i + 1).padStart(2, '0')}`;
+      const article = document.querySelector<HTMLElement>(`#cell-${id} article[data-testid="tweet"]`)!;
+      expect(article.classList.contains('xp-article-collapsed')).toBe(true);
+    }
+  });
+
+  it('deduplicates overlapping scrolls across pooled batches and clears inFlightIds after rejected IPC responses', async () => {
+    window.history.replaceState({}, '', '/home');
+    const makeCellHtml = (idx: number): string => {
+      const id = `8000${String(idx).padStart(2, '0')}`;
+      return `
+        <div data-testid="cellInnerDiv" id="overlap-cell-${id}">
+          <article data-testid="tweet">
+            <div data-testid="User-Name"><span>Overlap ${idx}</span><span>@overlap_${idx}</span></div>
+            <a href="/overlap_${idx}/status/${id}"><time datetime="2026-12-14T11:00:00Z">1m</time></a>
+            <div data-testid="tweetText">Overlapping scroll tweet ${idx}</div>
+          </article>
+        </div>
+      `;
+    };
+
+    const feedContainer = document.createElement('div');
+    feedContainer.id = 'feed-list';
+    feedContainer.innerHTML = Array.from({ length: 20 }, (_, i) => makeCellHtml(i + 1)).join('');
+
+    document.body.innerHTML = `
+      <div role="tablist">
+        <a role="tab" aria-selected="true">For you</a>
+        <a role="tab" aria-selected="false">Following</a>
+      </div>
+    `;
+    document.body.appendChild(feedContainer);
+
+    const pendingCalls: Array<{
+      tweets: NormalizedTweet[];
+      resolve: () => void;
+      reject: (err: Error) => void;
+    }> = [];
+    const sendCountsByTweetId = new Map<string, number>();
+    let shouldHoldCalls = true;
+
+    const sendMock = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>;
+    sendMock.mockImplementation(async (msg: RuntimeMessage) => {
+      sentMessages.push(msg);
+      if (msg.type === 'GET_PUBLIC_SETTINGS') {
+        const pub = toPublicSettings(DEFAULT_SETTINGS);
+        return { ok: true, settings: { ...pub, api: { ...pub.api, apiTier: 'paid', hasApiKey: true } } };
+      }
+      if (msg.type === 'EVALUATE_TWEETS') {
+        for (const t of msg.tweets) {
+          sendCountsByTweetId.set(t.tweetId, (sendCountsByTweetId.get(t.tweetId) ?? 0) + 1);
+        }
+
+        if (shouldHoldCalls) {
+          await new Promise<void>((resolve, reject) => {
+            pendingCalls.push({ tweets: msg.tweets, resolve, reject });
+          });
+        }
+
+        const results: Record<string, TweetEvaluationResult> = {};
+        for (const t of msg.tweets) {
+          results[t.tweetId] = {
+            tweetId: t.tweetId,
+            authorHandle: t.author.handle,
+            authorHandleLower: t.author.handleLower,
+            authorDisplayName: t.author.displayName,
+            tweetSnippet: t.text.slice(0, 100),
+            context: t.context,
+            action: 'collapse',
+            source: 'gemini_decision',
+            primaryReason: '博眼球 / 标题党',
+            primaryDimensionId: 'clickbait_hype',
+            primaryProbability: 0.92,
+            scores: [],
+            evaluatedAt: Date.now(),
+          };
+        }
+        return { ok: true, results, queuedIds: [] };
+      }
+      return { ok: true };
+    });
+
+    controller = new XPurifyContentController(document, window);
+    controller.start();
+
+    // Wait for first flush: 20 tweets -> 5 batches of 4, bounded to 4 concurrent workers
+    // (batches 1-4 in flight, batch 5 queued in worker pool with IDs already in inFlightIds)
+    await new Promise((r) => setTimeout(r, 220));
+    expect(pendingCalls.length).toBe(4);
+
+    // Trigger an overlapping scroll while batches 1-4 are in flight and batch 5 is still queued:
+    // append 2 new tweets AND push a settings refresh that re-scans all mounted cells.
+    feedContainer.insertAdjacentHTML('beforeend', makeCellHtml(21) + makeCellHtml(22));
+    const pubSettings = {
+      ...toPublicSettings(DEFAULT_SETTINGS),
+      api: { ...toPublicSettings(DEFAULT_SETTINGS).api, apiTier: 'paid' as const, hasApiKey: true },
+    };
+    for (const listener of runtimeListeners) {
+      listener(
+        { type: 'SETTINGS_UPDATED_PUSH', settings: pubSettings },
+        {} as chrome.runtime.MessageSender,
+        vi.fn(),
+      );
+    }
+
+    await new Promise((r) => setTimeout(r, 220));
+
+    // Only the 2 new tweets should have been dispatched in the overlapping flush —
+    // NONE of the 20 original tweets (including pooled batch 5) may be duplicated!
+    for (let i = 1; i <= 20; i++) {
+      const id = `8000${String(i).padStart(2, '0')}`;
+      expect(sendCountsByTweetId.get(id) ?? 0).toBeLessThanOrEqual(1);
+    }
+    expect(sendCountsByTweetId.get('800021')).toBe(1);
+    expect(sendCountsByTweetId.get('800022')).toBe(1);
+
+    // Reject batch #1 IPC call and resolve the rest
+    const rejectedBatch = pendingCalls[0]!;
+    const rejectedIds = rejectedBatch.tweets.map((t) => t.tweetId);
+    shouldHoldCalls = false;
+    rejectedBatch.reject(new Error('Simulated IPC failure'));
+    for (let i = 1; i < pendingCalls.length; i++) {
+      pendingCalls[i]!.resolve();
+    }
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Wait for batch 5 (which was pulled from the pool after batch 1 settled) to finish
+    for (let i = 1; i <= 20; i++) {
+      const id = `8000${String(i).padStart(2, '0')}`;
+      expect(sendCountsByTweetId.get(id)).toBe(1);
+    }
+
+    // Rejected batch's tweets must NOT be collapsed yet, and their inFlightIds MUST have been cleared
+    for (const id of rejectedIds) {
+      const article = document.querySelector<HTMLElement>(`#overlap-cell-${id} article[data-testid="tweet"]`)!;
+      expect(article.classList.contains('xp-article-collapsed')).toBe(false);
+    }
+
+    // Trigger another scan -> rejected tweets MUST be retried (proving inFlightIds cleared in finally)
+    for (const listener of runtimeListeners) {
+      listener(
+        { type: 'SETTINGS_UPDATED_PUSH', settings: pubSettings },
+        {} as chrome.runtime.MessageSender,
+        vi.fn(),
+      );
+    }
+
+    await new Promise((r) => setTimeout(r, 240));
+
+    for (const id of rejectedIds) {
+      expect(sendCountsByTweetId.get(id)).toBe(2);
+      const article = document.querySelector<HTMLElement>(`#overlap-cell-${id} article[data-testid="tweet"]`)!;
+      expect(article.classList.contains('xp-article-collapsed')).toBe(true);
+    }
+  });
 });
