@@ -1,6 +1,7 @@
 import { DEFAULT_BATCH_EXECUTION_STATE, XP_ALARMS } from '@shared/constants';
 import {
   appendAuditEntry,
+  countStagingQueueByStatus,
   getStagingQueueItem,
   incrementDailyUsage,
   listStagingQueue,
@@ -123,8 +124,7 @@ export async function refreshActionBadge(nowMs = Date.now()): Promise<void> {
       return;
     }
 
-    const pending = await listStagingQueue(['pending', 'in_progress']);
-    const count = pending.length;
+    const count = await countStagingQueueByStatus(['pending', 'in_progress']);
     if (count > 0) {
       await chrome.action.setBadgeText({ text: count > 99 ? '99+' : String(count) });
       if (chrome.action.setBadgeBackgroundColor) {
