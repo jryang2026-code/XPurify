@@ -575,7 +575,20 @@ describe('background/block-queue & router', () => {
     );
     expect((await getAuthorReputation('automutedguy'))?.autoLocalMuted).toBe(false);
 
-    // REPORT_X_HTTP_ALERT with 429 trips circuit breaker
+    // Unsolicited REPORT_X_HTTP_ALERT from content script MUST NOT trip circuit breaker
+    const unsolicitedAlertRes = await handleRuntimeMessage(
+      {
+        type: 'REPORT_X_HTTP_ALERT',
+        status: 429,
+        url: 'https://x.com/i/api/1.1/blocks/create.json',
+        reason: 'Unsolicited rate limit alert',
+      },
+      contentSender,
+    );
+    expect(unsolicitedAlertRes.ok).toBe(true);
+    expect((await getCircuitBreakerState()).tripped).toBe(false);
+
+    // Trusted extension sender REPORT_X_HTTP_ALERT with valid X URL trips circuit breaker
     const alertRes = await handleRuntimeMessage(
       {
         type: 'REPORT_X_HTTP_ALERT',
@@ -583,7 +596,7 @@ describe('background/block-queue & router', () => {
         url: 'https://x.com/i/api/1.1/blocks/create.json',
         reason: 'Rate limit exceeded',
       },
-      contentSender,
+      optionsSender,
     );
     expect(alertRes.ok).toBe(true);
     expect((await getCircuitBreakerState()).tripped).toBe(true);
@@ -1030,5 +1043,128 @@ describe('background/block-queue & router', () => {
     // Resetting circuit breaker returns badge to '' while showBadgeCount === false
     await resetCircuitBreaker();
     expect(env.badgeText).toBe('');
+  });
+
+  it('gates content-script REPORT_X_HTTP_ALERT on active native actions, validates X URLs, and sanitizes audit log reasons', async () => {
+    const contentSenderTab101 = {
+      url: 'https://x.com/home',
+      tab: { id: 101 },
+    } as unknown as chrome.runtime.MessageSender;
+    const contentSenderTab999 = {
+      url: 'https://x.com/home',
+      tab: { id: 999 },
+    } as unknown as chrome.runtime.MessageSender;
+
+    // 1. Unsolicited alert from x.com content script must NOT trip circuit breaker or write audit log
+    const spoofRes = await handleRuntimeMessage(
+      {
+        type: 'REPORT_X_HTTP_ALERT',
+        status: 429,
+        url: 'https://x.com/i/api/graphql/verify-test',
+        reason: 'verify-marker-429',
+      },
+      contentSenderTab101,
+    );
+    expect(spoofRes.ok).toBe(true);
+    expect((await getCircuitBreakerState()).tripped).toBe(false);
+    expect((await listRecentAuditEntries(20)).some((e) => e.action === 'circuit_breaker_trip')).toBe(
+      false,
+    );
+
+    // 2. During an active extension-initiated native block on tab 101:
+    //    - Alert from unrelated tab 999 is ignored
+    //    - Alert with non-X URL is ignored
+    //    - Corroborated alert from tab 101 with valid https://api.x.com URL trips circuit breaker
+    //      with control chars stripped and reason length capped
+    let releaseDomAction!: () => void;
+    const domGate = new Promise<void>((resolve) => {
+      releaseDomAction = resolve;
+    });
+
+    env.setTabMessageHandler(async (_tabId, msg) => {
+      const m = msg as { type?: string };
+      if (m.type === 'EXECUTE_DOM_ACTION') {
+        await domGate;
+        return {
+          ok: true,
+          executed: true,
+          method: 'dom_visible',
+        } satisfies DomActionResponse;
+      }
+      return { ok: true };
+    });
+
+    const actionPromise = executeSingleAction({
+      handle: 'RateLimitedTarget',
+      actionType: 'block',
+      sourceTweetId: 'tw_rl_1',
+      tabId: 101,
+      deps: { settleMs: 0, sleepImpl: async () => undefined },
+    });
+
+    // Give executeSingleAction a tick to enter sendDomActionToTab(101)
+    await new Promise((r) => setTimeout(r, 15));
+
+    // Unrelated tab 999 cannot trip
+    await handleRuntimeMessage(
+      {
+        type: 'REPORT_X_HTTP_ALERT',
+        status: 429,
+        url: 'https://x.com/i/api/1.1/blocks/create.json',
+        reason: 'Wrong tab',
+      },
+      contentSenderTab999,
+    );
+    expect((await getCircuitBreakerState()).tripped).toBe(false);
+
+    // Non-X or non-HTTPS URL on active tab 101 cannot trip
+    await handleRuntimeMessage(
+      {
+        type: 'REPORT_X_HTTP_ALERT',
+        status: 429,
+        url: 'https://evil.example/i/api/1.1/blocks/create.json',
+        reason: 'Bad host',
+      },
+      contentSenderTab101,
+    );
+    await handleRuntimeMessage(
+      {
+        type: 'REPORT_X_HTTP_ALERT',
+        status: 429,
+        url: 'http://x.com/i/api/1.1/blocks/create.json',
+        reason: 'Insecure HTTP',
+      },
+      contentSenderTab101,
+    );
+    expect((await getCircuitBreakerState()).tripped).toBe(false);
+
+    // Corroborated alert on active tab 101 with valid https://api.x.com URL DOES trip circuit breaker
+    const noisyReason = `Rate\n\t\x00limit ${'X'.repeat(400)}`;
+    const corroboratedRes = await handleRuntimeMessage(
+      {
+        type: 'REPORT_X_HTTP_ALERT',
+        status: 429,
+        url: 'https://api.x.com/1.1/blocks/create.json',
+        reason: noisyReason,
+      },
+      contentSenderTab101,
+    );
+    expect(corroboratedRes.ok).toBe(true);
+
+    const cb = await getCircuitBreakerState();
+    expect(cb.tripped).toBe(true);
+    expect(cb.httpStatus).toBe(429);
+    expect(cb.reason).toBeDefined();
+    expect(cb.reason!.length).toBeLessThanOrEqual(200);
+    expect(/[\u0000-\u001F\u007F]/.test(cb.reason!)).toBe(false);
+
+    const audit = await listRecentAuditEntries(20);
+    const tripEntry = audit.find((e) => e.action === 'circuit_breaker_trip');
+    expect(tripEntry).toBeDefined();
+    expect(tripEntry!.detail!.length).toBeLessThanOrEqual(220);
+    expect(/[\u0000-\u001F\u007F]/.test(tripEntry!.detail!)).toBe(false);
+
+    releaseDomAction();
+    await actionPromise;
   });
 });

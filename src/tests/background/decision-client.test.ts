@@ -461,4 +461,43 @@ describe('background/decision-client', () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it('enforces HTTPS Twitter media host allowlist in fetchImageAsInlineBase64 without fetching disallowed origins', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(new Uint8Array([137, 80, 78, 71]), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      });
+    }) as unknown as typeof fetch;
+
+    // Disallowed URLs must return null WITHOUT calling fetch
+    const disallowed = [
+      'http://pbs.twimg.com/media/insecure.png',
+      'https://example.invalid/ssrf.png',
+      'https://127.0.0.1/internal.png',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://pbs.twimg.com.evil.com/spoof.png',
+      'https://pbs.twimg.com@evil.com/spoof.png',
+      'https://pbs.twimg.com:8443/media/port.png',
+      'data:image/png;base64,iVBORw0KGgo=',
+    ];
+    for (const url of disallowed) {
+      const res = await fetchImageAsInlineBase64(url, 5000, fetchMock);
+      expect(res).toBeNull();
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Allowlisted HTTPS Twitter media hosts succeed
+    const allowed = [
+      'https://pbs.twimg.com/media/ok1.png',
+      'https://video.twimg.com/ext_tw_video_thumb/ok2.jpg',
+      'https://abs.twimg.com/emoji/v2/72x72/1f525.png',
+    ];
+    for (const url of allowed) {
+      const res = await fetchImageAsInlineBase64(url, 5000, fetchMock);
+      expect(res).not.toBeNull();
+      expect(res?.data.length).toBeGreaterThan(0);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 });

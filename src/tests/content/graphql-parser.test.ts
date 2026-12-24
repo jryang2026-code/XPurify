@@ -1003,33 +1003,32 @@ describe('main-hook network interception & buffering', () => {
     // Wait for async clone().json() microtasks
     await new Promise((r) => setTimeout(r, 25));
 
+    // 3. Perform handshake from ISOLATED side with MessageChannel port transfer
+    const channel = new MessageChannel();
     const received: MainWorldBridgeMessage[] = [];
-    const onMsg = (e: MessageEvent): void => {
+    channel.port1.onmessage = (e: MessageEvent): void => {
       const d = e.data as MainWorldBridgeMessage | undefined;
       if (d?.channel === XP_BRIDGE_CHANNEL) {
         received.push(d);
       }
     };
-    window.addEventListener('message', onMsg);
+    channel.port1.start?.();
 
-    // 3. Perform handshake from ISOLATED side (ack: false)
-    const nonce = 'test-nonce-123';
     window.dispatchEvent(
       new MessageEvent('message', {
-        data: { channel: XP_BRIDGE_CHANNEL, nonce, type: 'XP_BRIDGE_HELLO', ack: false },
+        data: { channel: XP_BRIDGE_CHANNEL, type: 'XP_BRIDGE_HELLO', ack: false },
         source: window,
         origin: window.location.origin,
+        ports: [channel.port2],
       }),
     );
 
     await new Promise((r) => setTimeout(r, 25));
-    window.removeEventListener('message', onMsg);
+    channel.port1.close();
 
-    const ack = received.find(
-      (m) => m.type === 'XP_BRIDGE_HELLO' && m.nonce === nonce && m.ack === true,
-    );
-    const gqlBatch = received.find((m) => m.type === 'XP_GQL_TWEETS' && m.nonce === nonce);
-    const alert = received.find((m) => m.type === 'XP_X_HTTP_ALERT' && m.nonce === nonce);
+    const ack = received.find((m) => m.type === 'XP_BRIDGE_HELLO' && m.ack === true);
+    const gqlBatch = received.find((m) => m.type === 'XP_GQL_TWEETS');
+    const alert = received.find((m) => m.type === 'XP_X_HTTP_ALERT');
 
     expect(ack).toBeDefined();
     expect(gqlBatch && gqlBatch.type === 'XP_GQL_TWEETS' ? gqlBatch.tweets[0]?.tweetId : null).toBe(
@@ -1044,22 +1043,23 @@ describe('main-hook network interception & buffering', () => {
       // No-op underlying network call in jsdom
     };
 
+    const channel = new MessageChannel();
     try {
       teardown = installMainHook(window);
 
       const received: MainWorldBridgeMessage[] = [];
-      const onMsg = (e: MessageEvent): void => {
+      channel.port1.onmessage = (e: MessageEvent): void => {
         const d = e.data as MainWorldBridgeMessage | undefined;
         if (d?.channel === XP_BRIDGE_CHANNEL) received.push(d);
       };
-      window.addEventListener('message', onMsg);
+      channel.port1.start?.();
 
-      const nonce = 'xhr-nonce-456';
       window.dispatchEvent(
         new MessageEvent('message', {
-          data: { channel: XP_BRIDGE_CHANNEL, nonce, type: 'XP_BRIDGE_HELLO' },
+          data: { channel: XP_BRIDGE_CHANNEL, type: 'XP_BRIDGE_HELLO', ack: false },
           source: window,
           origin: window.location.origin,
+          ports: [channel.port2],
         }),
       );
 
@@ -1114,14 +1114,14 @@ describe('main-hook network interception & buffering', () => {
       xhr.dispatchEvent(new Event('load'));
 
       await new Promise((r) => setTimeout(r, 25));
-      window.removeEventListener('message', onMsg);
 
-      const batch = received.find((m) => m.type === 'XP_GQL_TWEETS' && m.nonce === nonce);
+      const batch = received.find((m) => m.type === 'XP_GQL_TWEETS');
       expect(batch && batch.type === 'XP_GQL_TWEETS' ? batch.operationName : null).toBe(
         'TweetDetail',
       );
       expect(batch && batch.type === 'XP_GQL_TWEETS' ? batch.tweets[0]?.tweetId : null).toBe('444');
     } finally {
+      channel.port1.close();
       teardown?.();
       teardown = null;
       XMLHttpRequest.prototype.send = origXhrSend;

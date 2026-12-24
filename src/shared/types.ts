@@ -560,14 +560,12 @@ export const XP_BRIDGE_CHANNEL = 'XPURIFY_BRIDGE_V1' as const;
 export type MainWorldBridgeMessage =
   | {
       channel: typeof XP_BRIDGE_CHANNEL;
-      nonce: string;
       type: 'XP_BRIDGE_HELLO';
-      /** True when sent by MAIN world acknowledging ISOLATED world's handshake */
+      /** True when sent by MAIN world acknowledging ISOLATED world's MessageChannel port transfer */
       ack?: boolean;
     }
   | {
       channel: typeof XP_BRIDGE_CHANNEL;
-      nonce: string;
       type: 'XP_GQL_TWEETS';
       operationName: string;
       context: TweetContext;
@@ -575,7 +573,6 @@ export type MainWorldBridgeMessage =
     }
   | {
       channel: typeof XP_BRIDGE_CHANNEL;
-      nonce: string;
       type: 'XP_X_HTTP_ALERT';
       status: number;
       url: string;

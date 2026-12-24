@@ -54,6 +54,7 @@ import {
   handleBatchTickAlarm,
   handleManagedTabRemoved,
   handleXHttpAlert,
+  hasCorroboratedNativeAction,
   pauseBatchExecution,
   pushMessageToXTabs,
   refreshActionBadge,
@@ -510,10 +511,13 @@ export async function handleRuntimeMessage(
       }
 
       case 'REPORT_X_HTTP_ALERT': {
+        const corroborated =
+          isTrustedExtensionSender(sender) || hasCorroboratedNativeAction(sender?.tab?.id);
         const circuitBreaker = await handleXHttpAlert({
           status: message.status,
           url: message.url,
           reason: message.reason,
+          corroborated,
         });
         return ok<'REPORT_X_HTTP_ALERT'>({ circuitBreaker });
       }

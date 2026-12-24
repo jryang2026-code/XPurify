@@ -20,6 +20,10 @@ import {
   setCircuitBreakerState,
   toPublicSettings,
 } from '@shared/storage';
+import {
+  isAllowedXAlertUrl,
+  sanitizeAlertReason,
+} from '@shared/validation';
 import type {
   ActionExecutionMethod,
   BackgroundBroadcastEvent,
@@ -43,10 +47,42 @@ import type {
 const X_TAB_URL_PATTERNS = ['https://x.com/*', 'https://twitter.com/*'];
 const HELPER_TAB_LOAD_TIMEOUT_MS = 15000;
 const DEFAULT_HELPER_SETTLE_MS = 800;
+const NATIVE_ACTION_ALERT_GRACE_MS = 5000;
 
 let managedHelperTabId: number | null = null;
 let localStepTimer: ReturnType<typeof setTimeout> | null = null;
 let isBatchStepRunning = false;
+const activeNativeActionTabs = new Map<number, { inFlightCount: number; lastActiveAt: number }>();
+
+function markNativeActionStarted(tabId: number, nowMs: number): void {
+  const existing = activeNativeActionTabs.get(tabId);
+  activeNativeActionTabs.set(tabId, {
+    inFlightCount: (existing?.inFlightCount ?? 0) + 1,
+    lastActiveAt: nowMs,
+  });
+}
+
+function markNativeActionFinished(tabId: number, nowMs: number): void {
+  const existing = activeNativeActionTabs.get(tabId);
+  if (!existing) return;
+  activeNativeActionTabs.set(tabId, {
+    inFlightCount: Math.max(0, existing.inFlightCount - 1),
+    lastActiveAt: nowMs,
+  });
+}
+
+export function hasCorroboratedNativeAction(
+  tabId: number | undefined,
+  nowMs = Date.now(),
+): boolean {
+  if (typeof tabId !== 'number') return false;
+  const entry = activeNativeActionTabs.get(tabId);
+  if (!entry) return false;
+  if (entry.inFlightCount > 0) return true;
+  if (nowMs - entry.lastActiveAt <= NATIVE_ACTION_ALERT_GRACE_MS) return true;
+  activeNativeActionTabs.delete(tabId);
+  return false;
+}
 
 export interface BlockQueueRuntimeDeps {
   nowFn?: () => number;
@@ -177,6 +213,7 @@ export function resetBlockQueueRuntimeForTests(): void {
   clearScheduledStepTimers();
   managedHelperTabId = null;
   isBatchStepRunning = false;
+  activeNativeActionTabs.clear();
 }
 
 export function isProfileTabUrlReady(url: string | undefined, handleLower: string): boolean {
@@ -359,6 +396,7 @@ export async function tripCircuitBreaker(params: {
   nowMs?: number;
 }): Promise<CircuitBreakerState> {
   const nowMs = params.nowMs ?? Date.now();
+  const safeReason = sanitizeAlertReason(params.reason);
   const settings = await getSettings();
   const cooldownHours = params.cooldownHours ?? settings.safety.circuitBreakerCooldownHours;
   const resumeAt = nowMs + Math.max(1, cooldownHours) * 3600 * 1000;
@@ -367,7 +405,7 @@ export async function tripCircuitBreaker(params: {
     tripped: true,
     trippedAt: nowMs,
     resumeAt,
-    reason: params.reason,
+    reason: safeReason,
     httpStatus: params.httpStatus,
   };
   await setCircuitBreakerState(cbState);
@@ -383,7 +421,7 @@ export async function tripCircuitBreaker(params: {
       paused: true,
       currentHandle: undefined,
       nextScheduledAt: undefined,
-      lastError: `熔断触发：${params.reason}`,
+      lastError: `熔断触发：${safeReason}`,
     };
     await setBatchExecutionState(pausedBatch);
     broadcastToExtensionUi({ type: 'XP_BROADCAST_BATCH_STATE', state: pausedBatch });
@@ -394,7 +432,7 @@ export async function tripCircuitBreaker(params: {
     action: 'circuit_breaker_trip',
     method: 'system',
     success: true,
-    detail: params.httpStatus ? `[HTTP ${params.httpStatus}] ${params.reason}` : params.reason,
+    detail: params.httpStatus ? `[HTTP ${params.httpStatus}] ${safeReason}` : safeReason,
   });
 
   broadcastToExtensionUi({ type: 'XP_BROADCAST_CIRCUIT_BREAKER', state: cbState });
@@ -425,16 +463,33 @@ export async function handleXHttpAlert(params: {
   status: number;
   url: string;
   reason: string;
+  corroborated?: boolean;
   nowMs?: number;
 }): Promise<CircuitBreakerState> {
+  if (!params.corroborated) {
+    return getCircuitBreakerState();
+  }
+  if (
+    typeof params.status !== 'number' ||
+    !Number.isInteger(params.status) ||
+    params.status < 100 ||
+    params.status > 599
+  ) {
+    return getCircuitBreakerState();
+  }
+  if (!isAllowedXAlertUrl(params.url)) {
+    return getCircuitBreakerState();
+  }
+
+  const safeReason = sanitizeAlertReason(params.reason);
   const shouldTrip =
     params.status === 429 ||
     params.status === 403 ||
-    /challenge|lock|suspend|captcha|arkose|rate.?limit/i.test(params.reason);
+    /challenge|lock|suspend|captcha|arkose|rate.?limit/i.test(safeReason);
 
   if (shouldTrip) {
     return tripCircuitBreaker({
-      reason: `检测到 X 平台风控告警（HTTP ${params.status}）：${params.reason}`,
+      reason: `检测到 X 平台风控告警（HTTP ${params.status}）：${safeReason}`,
       httpStatus: params.status,
       nowMs: params.nowMs,
     });
@@ -553,13 +608,19 @@ export async function executeSingleAction(
         });
 
       for (const tab of candidates) {
-        const res = await sendDomActionToTab(tab.id, {
-          type: 'EXECUTE_DOM_ACTION',
-          action: params.actionType,
-          handle: cleanHandle,
-          tweetId: params.sourceTweetId,
-          mode: 'visible_tweet',
-        });
+        markNativeActionStarted(tab.id, nowMs);
+        let res: DomActionResponse | null = null;
+        try {
+          res = await sendDomActionToTab(tab.id, {
+            type: 'EXECUTE_DOM_ACTION',
+            action: params.actionType,
+            handle: cleanHandle,
+            tweetId: params.sourceTweetId,
+            mode: 'visible_tweet',
+          });
+        } finally {
+          markNativeActionFinished(tab.id, params.deps?.nowFn ? params.deps.nowFn() : Date.now());
+        }
         if (!res) continue;
 
         if (
@@ -588,12 +649,24 @@ export async function executeSingleAction(
           if (settleMs > 0) await sleepImpl(settleMs);
           // Retry messaging up to 3 times while isolated content script boots
           for (let attempt = 0; attempt < 3; attempt++) {
-            const res = await sendDomActionToTab(helperTabId, {
-              type: 'EXECUTE_DOM_ACTION',
-              action: params.actionType,
-              handle: cleanHandle,
-              mode: 'profile_page',
-            });
+            markNativeActionStarted(
+              helperTabId,
+              params.deps?.nowFn ? params.deps.nowFn() : Date.now(),
+            );
+            let res: DomActionResponse | null = null;
+            try {
+              res = await sendDomActionToTab(helperTabId, {
+                type: 'EXECUTE_DOM_ACTION',
+                action: params.actionType,
+                handle: cleanHandle,
+                mode: 'profile_page',
+              });
+            } finally {
+              markNativeActionFinished(
+                helperTabId,
+                params.deps?.nowFn ? params.deps.nowFn() : Date.now(),
+              );
+            }
             if (res) {
               domResp = { ...res, method: 'dom_helper_tab' };
               break;

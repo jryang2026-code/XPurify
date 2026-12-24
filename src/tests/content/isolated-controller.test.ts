@@ -101,144 +101,170 @@ describe('XPurifyContentController (ISOLATED world)', () => {
       </div>
     `;
 
-    // Capture the nonce sent in XP_BRIDGE_HELLO
-    let capturedNonce = '';
-    const onWinMsg = (e: MessageEvent): void => {
-      const d = e.data as { channel?: string; type?: string; nonce?: string } | null;
-      if (d?.channel === XP_BRIDGE_CHANNEL && d.type === 'XP_BRIDGE_HELLO' && d.nonce) {
-        capturedNonce = d.nonce;
-      }
-    };
-    window.addEventListener('message', onWinMsg);
-
-    controller = new XPurifyContentController(document, window);
-    controller.start();
-
-    // Wait for debounce flush (150ms) + async mock message round-trip
-    await new Promise((r) => setTimeout(r, 240));
-    window.removeEventListener('message', onWinMsg);
-
-    expect(capturedNonce).not.toBe('');
-
-    // Verify EVALUATE_TWEETS was sent and slim_pill rendered without hiding cellInnerDiv
-    expect(sentMessages.some((m) => m.type === 'EVALUATE_TWEETS')).toBe(true);
-    const cell = document.querySelector<HTMLElement>('div[data-testid="cellInnerDiv"]')!;
-    const article = cell.querySelector<HTMLElement>('article[data-testid="tweet"]')!;
-    expect(cell.style.display).not.toBe('none');
-    expect(article.classList.contains('xp-article-collapsed')).toBe(true);
-    const pill = cell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]')!;
-    expect(pill.classList.contains('xp-pill-calm')).toBe(true);
-    expect(pill.textContent).toContain('已折叠 · 标题党');
-    expect(pill.title).toContain('博眼球 / 标题党 89%');
-
-    // Simulate MAIN-world HTTP 429 alert -> forwarded to background as REPORT_X_HTTP_ALERT
-    window.dispatchEvent(
-      new MessageEvent('message', {
-        data: {
-          channel: XP_BRIDGE_CHANNEL,
-          nonce: capturedNonce,
-          type: 'XP_X_HTTP_ALERT',
-          status: 429,
-          url: 'https://x.com/i/api/1.1/blocks/create.json',
-          reason: 'X API 返回 429',
-        },
-        source: window,
-        origin: window.location.origin,
-      }),
-    );
-    await new Promise((r) => setTimeout(r, 20));
-    expect(sentMessages.some((m) => m.type === 'REPORT_X_HTTP_ALERT' && m.status === 429)).toBe(true);
-
-    // Simulate MAIN-world GraphQL tweet ingestion with matching nonce
-    const gqlTweet: NormalizedTweet = {
-      tweetId: '333333',
-      context: 'for_you',
-      text: 'Full GraphQL text',
-      author: {
-        userId: '88',
-        handle: 'hypeguy',
-        handleLower: 'hypeguy',
-        displayName: 'Hype Guy',
-        isBlueVerified: true,
-        viewerFollowing: false,
-        viewerFollowedBy: false,
-        viewerBlocking: false,
-        viewerMuting: false,
-      },
-      isReply: false,
-      isRetweet: false,
-      isQuote: false,
-      media: [],
-      expandedUrls: [],
-      hashtags: [],
-      source: 'graphql',
-      capturedAt: Date.now(),
-    };
-    window.dispatchEvent(
-      new MessageEvent('message', {
-        data: {
-          channel: XP_BRIDGE_CHANNEL,
-          nonce: capturedNonce,
-          type: 'XP_GQL_TWEETS',
-          operationName: 'HomeTimeline',
-          context: 'for_you',
-          tweets: [gqlTweet],
-        },
-        source: window,
-        origin: window.location.origin,
-      }),
-    );
-
-    // Push AUTHOR_STATE_CHANGED = 'trusted' -> immediately uncollapses!
-    for (const listener of runtimeListeners) {
-      listener(
-        { type: 'AUTHOR_STATE_CHANGED', handleLower: 'hypeguy', state: 'trusted' },
-        {} as chrome.runtime.MessageSender,
-        vi.fn(),
-      );
-    }
-    expect(article.classList.contains('xp-article-collapsed')).toBe(false);
-    expect(cell.querySelector('[data-xp-role="pill-bar"]')).toBeNull();
-
-    // Push SETTINGS_UPDATED_PUSH enabled=false -> clears all XPurify UI completely
-    const disabledSettings = { ...toPublicSettings(DEFAULT_SETTINGS), enabled: false };
-    for (const listener of runtimeListeners) {
-      listener(
-        { type: 'SETTINGS_UPDATED_PUSH', settings: disabledSettings },
-        {} as chrome.runtime.MessageSender,
-        vi.fn(),
-      );
-    }
-    expect(cell.querySelector('[data-xp-ui="true"]')).toBeNull();
-  });
-
-  it('retries XP_BRIDGE_HELLO until main-hook replies with ack:true (no self-echo race)', async () => {
-    window.history.replaceState({}, '', '/home');
-
-    const originalFetch = window.fetch;
+    // Shim jsdom window.postMessage to preserve transferred MessagePorts like Chrome
     const originalPostMessage = window.postMessage.bind(window);
-    let teardownMain: (() => void) | null = null;
-
-    // Shim jsdom's window.postMessage to match real Chrome's MessageEvent (source=window, origin=location.origin),
-    // which faithfully reproduces the same-window self-echo that caused the original handshake race.
-    window.postMessage = ((data: unknown, targetOrigin?: string) => {
+    let capturedPort: MessagePort | null = null;
+    let sawNonceField = false;
+    window.postMessage = ((data: unknown, targetOrigin?: string, transfer?: Transferable[]) => {
       if (targetOrigin && targetOrigin !== '*' && targetOrigin !== window.location.origin) return;
+      const ports = (transfer ?? []).filter((t): t is MessagePort => t instanceof MessagePort);
       queueMicrotask(() => {
         window.dispatchEvent(
           new MessageEvent('message', {
             data,
             source: window,
             origin: window.location.origin,
+            ports,
           }),
         );
       });
     }) as typeof window.postMessage;
 
-    const ackEvents: Array<{ ack?: boolean; nonce?: string }> = [];
-    const onMsg = (e: MessageEvent): void => {
-      const d = e.data as { channel?: string; type?: string; ack?: boolean; nonce?: string } | null;
+    const onWinMsg = (e: MessageEvent): void => {
+      const d = e.data as Record<string, unknown> | null;
       if (d?.channel === XP_BRIDGE_CHANNEL && d.type === 'XP_BRIDGE_HELLO') {
-        ackEvents.push({ ack: d.ack, nonce: d.nonce });
+        if ('nonce' in d) sawNonceField = true;
+        if (!capturedPort && e.ports?.[0]) {
+          capturedPort = e.ports[0];
+          capturedPort.postMessage({
+            channel: XP_BRIDGE_CHANNEL,
+            type: 'XP_BRIDGE_HELLO',
+            ack: true,
+          });
+        }
+      }
+    };
+    window.addEventListener('message', onWinMsg);
+
+    try {
+      controller = new XPurifyContentController(document, window);
+      controller.start();
+
+      // Wait for debounce flush (150ms) + async mock message round-trip
+      await new Promise((r) => setTimeout(r, 240));
+      window.removeEventListener('message', onWinMsg);
+
+      expect(sawNonceField).toBe(false);
+      expect(capturedPort).not.toBeNull();
+
+      // Verify EVALUATE_TWEETS was sent and slim_pill rendered without hiding cellInnerDiv
+      expect(sentMessages.some((m) => m.type === 'EVALUATE_TWEETS')).toBe(true);
+      const cell = document.querySelector<HTMLElement>('div[data-testid="cellInnerDiv"]')!;
+      const article = cell.querySelector<HTMLElement>('article[data-testid="tweet"]')!;
+      expect(cell.style.display).not.toBe('none');
+      expect(article.classList.contains('xp-article-collapsed')).toBe(true);
+      const pill = cell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]')!;
+      expect(pill.classList.contains('xp-pill-calm')).toBe(true);
+      expect(pill.textContent).toContain('已折叠 · 标题党');
+      expect(pill.title).toContain('博眼球 / 标题党 89%');
+
+      // Simulate MAIN-world HTTP 429 alert over MessagePort -> forwarded to background as REPORT_X_HTTP_ALERT
+      capturedPort!.postMessage({
+        channel: XP_BRIDGE_CHANNEL,
+        type: 'XP_X_HTTP_ALERT',
+        status: 429,
+        url: 'https://x.com/i/api/1.1/blocks/create.json',
+        reason: 'X API 返回 429',
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(sentMessages.some((m) => m.type === 'REPORT_X_HTTP_ALERT' && m.status === 429)).toBe(
+        true,
+      );
+
+      // Simulate MAIN-world GraphQL tweet ingestion over MessagePort
+      const gqlTweet: NormalizedTweet = {
+        tweetId: '333333',
+        context: 'for_you',
+        text: 'Full GraphQL text',
+        author: {
+          userId: '88',
+          handle: 'hypeguy',
+          handleLower: 'hypeguy',
+          displayName: 'Hype Guy',
+          isBlueVerified: true,
+          viewerFollowing: false,
+          viewerFollowedBy: false,
+          viewerBlocking: false,
+          viewerMuting: false,
+        },
+        isReply: false,
+        isRetweet: false,
+        isQuote: false,
+        media: [],
+        expandedUrls: [],
+        hashtags: [],
+        source: 'graphql',
+        capturedAt: Date.now(),
+      };
+      capturedPort!.postMessage({
+        channel: XP_BRIDGE_CHANNEL,
+        type: 'XP_GQL_TWEETS',
+        operationName: 'HomeTimeline',
+        context: 'for_you',
+        tweets: [gqlTweet],
+      });
+      await new Promise((r) => setTimeout(r, 20));
+
+      // Push AUTHOR_STATE_CHANGED = 'trusted' -> immediately uncollapses!
+      for (const listener of runtimeListeners) {
+        listener(
+          { type: 'AUTHOR_STATE_CHANGED', handleLower: 'hypeguy', state: 'trusted' },
+          {} as chrome.runtime.MessageSender,
+          vi.fn(),
+        );
+      }
+      expect(article.classList.contains('xp-article-collapsed')).toBe(false);
+      expect(cell.querySelector('[data-xp-role="pill-bar"]')).toBeNull();
+
+      // Push SETTINGS_UPDATED_PUSH enabled=false -> clears all XPurify UI completely
+      const disabledSettings = { ...toPublicSettings(DEFAULT_SETTINGS), enabled: false };
+      for (const listener of runtimeListeners) {
+        listener(
+          { type: 'SETTINGS_UPDATED_PUSH', settings: disabledSettings },
+          {} as chrome.runtime.MessageSender,
+          vi.fn(),
+        );
+      }
+      expect(cell.querySelector('[data-xp-ui="true"]')).toBeNull();
+    } finally {
+      window.removeEventListener('message', onWinMsg);
+      (capturedPort as MessagePort | null)?.close();
+      window.postMessage = originalPostMessage;
+    }
+  });
+
+  it('retries XP_BRIDGE_HELLO until main-hook replies with ack:true over MessageChannel and stops retrying', async () => {
+    window.history.replaceState({}, '', '/home');
+
+    const originalFetch = window.fetch;
+    const originalPostMessage = window.postMessage.bind(window);
+    let teardownMain: (() => void) | null = null;
+
+    // Shim jsdom's window.postMessage to match real Chrome's MessageEvent (including transferred ports)
+    window.postMessage = ((data: unknown, targetOrigin?: string, transfer?: Transferable[]) => {
+      if (targetOrigin && targetOrigin !== '*' && targetOrigin !== window.location.origin) return;
+      const ports = (transfer ?? []).filter((t): t is MessagePort => t instanceof MessagePort);
+      queueMicrotask(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data,
+            source: window,
+            origin: window.location.origin,
+            ports,
+          }),
+        );
+      });
+    }) as typeof window.postMessage;
+
+    const helloEvents: Array<{ ack?: boolean; hasNonce: boolean; portCount: number }> = [];
+    const onMsg = (e: MessageEvent): void => {
+      const d = e.data as Record<string, unknown> | null;
+      if (d?.channel === XP_BRIDGE_CHANNEL && d.type === 'XP_BRIDGE_HELLO') {
+        helloEvents.push({
+          ack: d.ack as boolean | undefined,
+          hasNonce: 'nonce' in d,
+          portCount: e.ports?.length ?? 0,
+        });
       }
     };
     window.addEventListener('message', onMsg);
@@ -248,18 +274,22 @@ describe('XPurifyContentController (ISOLATED world)', () => {
       controller = new XPurifyContentController(document, window);
       controller.start();
 
-      // After initial hello (0ms), wait 30ms: ISOLATED received its own ack:false echo,
-      // MUST ignore it and keep retry timers armed.
+      // After initial hello (0ms), wait 30ms: no MAIN hook yet, retry timers must remain armed
       await new Promise((r) => setTimeout(r, 30));
-      expect(ackEvents.some((e) => e.ack === false)).toBe(true);
-      expect(ackEvents.some((e) => e.ack === true)).toBe(false);
+      expect(helloEvents).toHaveLength(1);
+      expect(helloEvents[0]).toEqual({ ack: false, hasNonce: false, portCount: 1 });
 
-      // Now install MAIN hook; the 80ms retry from ISOLATED MUST establish handshake and receive ack: true
+      // Now install MAIN hook; the 80ms retry from ISOLATED MUST establish MessageChannel handshake
       teardownMain = installMainHook(window);
-      await new Promise((r) => setTimeout(r, 110));
+      await new Promise((r) => setTimeout(r, 120));
 
-      expect(ackEvents.filter((e) => e.ack === false).length).toBeGreaterThanOrEqual(2);
-      expect(ackEvents.some((e) => e.ack === true)).toBe(true);
+      const countAfterConnect = helloEvents.length;
+      expect(countAfterConnect).toBe(2);
+      // Wait past the 300ms retry timer: no further XP_BRIDGE_HELLO retries should fire after ack!
+      await new Promise((r) => setTimeout(r, 250));
+      expect(helloEvents.length).toBe(countAfterConnect);
+      // MAIN hook must NEVER echo ack:true or any nonce onto window.postMessage
+      expect(helloEvents.some((e) => e.ack === true || e.hasNonce)).toBe(false);
     } finally {
       window.removeEventListener('message', onMsg);
       teardownMain?.();
@@ -468,11 +498,32 @@ describe('XPurifyContentController (ISOLATED world)', () => {
       </ul>
     `;
 
-    let capturedNonce = '';
+    const originalPostMessage = window.postMessage.bind(window);
+    let capturedPort: MessagePort | null = null;
+    window.postMessage = ((data: unknown, targetOrigin?: string, transfer?: Transferable[]) => {
+      if (targetOrigin && targetOrigin !== '*' && targetOrigin !== window.location.origin) return;
+      const ports = (transfer ?? []).filter((t): t is MessagePort => t instanceof MessagePort);
+      queueMicrotask(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data,
+            source: window,
+            origin: window.location.origin,
+            ports,
+          }),
+        );
+      });
+    }) as typeof window.postMessage;
+
     const onWinMsg = (e: MessageEvent): void => {
-      const d = e.data as { channel?: string; type?: string; nonce?: string } | null;
-      if (d?.channel === XP_BRIDGE_CHANNEL && d.type === 'XP_BRIDGE_HELLO' && d.nonce) {
-        capturedNonce = d.nonce;
+      const d = e.data as { channel?: string; type?: string } | null;
+      if (d?.channel === XP_BRIDGE_CHANNEL && d.type === 'XP_BRIDGE_HELLO' && !capturedPort && e.ports?.[0]) {
+        capturedPort = e.ports[0];
+        capturedPort.postMessage({
+          channel: XP_BRIDGE_CHANNEL,
+          type: 'XP_BRIDGE_HELLO',
+          ack: true,
+        });
       }
     };
     window.addEventListener('message', onWinMsg);
@@ -518,99 +569,99 @@ describe('XPurifyContentController (ISOLATED world)', () => {
       return { ok: true };
     });
 
-    controller = new XPurifyContentController(document, window);
-    controller.start();
-    await new Promise((r) => setTimeout(r, 240));
-    window.removeEventListener('message', onWinMsg);
+    try {
+      controller = new XPurifyContentController(document, window);
+      controller.start();
+      await new Promise((r) => setTimeout(r, 240));
+      window.removeEventListener('message', onWinMsg);
 
-    // 1. Promoted Ad collapsed locally with ONLY [展开] and NEVER sent to EVALUATE_TWEETS
-    const adCell = document.getElementById('ad-home-cell')!;
-    const adArticle = adCell.querySelector<HTMLElement>('article')!;
-    expect(adArticle.classList.contains('xp-article-collapsed')).toBe(true);
-    const adPill = adCell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]')!;
-    expect(adPill.classList.contains('xp-pill-calm-ad')).toBe(true);
-    expect(adPill.textContent).toContain('已折叠广告 · @ExampleSponsor');
-    expect(adPill.title).toContain('推广广告');
-    expect(adPill.querySelector('[data-xp-action="stage-block"]')).toBeNull();
+      // 1. Promoted Ad collapsed locally with ONLY [展开] and NEVER sent to EVALUATE_TWEETS
+      const adCell = document.getElementById('ad-home-cell')!;
+      const adArticle = adCell.querySelector<HTMLElement>('article')!;
+      expect(adArticle.classList.contains('xp-article-collapsed')).toBe(true);
+      const adPill = adCell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]')!;
+      expect(adPill.classList.contains('xp-pill-calm-ad')).toBe(true);
+      expect(adPill.textContent).toContain('已折叠广告 · @ExampleSponsor');
+      expect(adPill.title).toContain('推广广告');
+      expect(adPill.querySelector('[data-xp-action="stage-block"]')).toBeNull();
 
-    const evaluatedIds = sentMessages
-      .filter((m): m is Extract<RuntimeMessage, { type: 'EVALUATE_TWEETS' }> => m.type === 'EVALUATE_TWEETS')
-      .flatMap((m) => m.tweets.map((t) => t.tweetId));
-    expect(evaluatedIds).not.toContain('2026111111111111111');
+      const evaluatedIds = sentMessages
+        .filter((m): m is Extract<RuntimeMessage, { type: 'EVALUATE_TWEETS' }> => m.type === 'EVALUATE_TWEETS')
+        .flatMap((m) => m.tweets.map((t) => t.tweetId));
+      expect(evaluatedIds).not.toContain('2026111111111111111');
 
-    // 2. Inject GraphQL metadata marking @NoisyFollow as viewerFollowing=true -> hover bar shows "开启净化"
-    const followedGql: NormalizedTweet = {
-      tweetId: '2026222222222222222',
-      context: 'for_you',
-      text: 'Promo post from followed account',
-      author: {
-        userId: '991',
-        handle: 'NoisyFollow',
-        handleLower: 'noisyfollow',
-        displayName: 'Noisy Follow',
-        isBlueVerified: true,
-        viewerFollowing: true,
-        viewerFollowedBy: false,
-        viewerBlocking: false,
-        viewerMuting: false,
-      },
-      isReply: false,
-      isRetweet: false,
-      isQuote: false,
-      media: [],
-      expandedUrls: [],
-      hashtags: [],
-      source: 'graphql',
-      capturedAt: Date.now(),
-    };
-    window.dispatchEvent(
-      new MessageEvent('message', {
-        data: {
-          channel: XP_BRIDGE_CHANNEL,
-          nonce: capturedNonce,
-          type: 'XP_GQL_TWEETS',
-          operationName: 'HomeTimeline',
-          context: 'for_you',
-          tweets: [followedGql],
+      // 2. Inject GraphQL metadata marking @NoisyFollow as viewerFollowing=true -> hover bar shows "开启净化"
+      const followedGql: NormalizedTweet = {
+        tweetId: '2026222222222222222',
+        context: 'for_you',
+        text: 'Promo post from followed account',
+        author: {
+          userId: '991',
+          handle: 'NoisyFollow',
+          handleLower: 'noisyfollow',
+          displayName: 'Noisy Follow',
+          isBlueVerified: true,
+          viewerFollowing: true,
+          viewerFollowedBy: false,
+          viewerBlocking: false,
+          viewerMuting: false,
         },
-        source: window,
-        origin: window.location.origin,
-      }),
-    );
+        isReply: false,
+        isRetweet: false,
+        isQuote: false,
+        media: [],
+        expandedUrls: [],
+        hashtags: [],
+        source: 'graphql',
+        capturedAt: Date.now(),
+      };
+      capturedPort!.postMessage({
+        channel: XP_BRIDGE_CHANNEL,
+        type: 'XP_GQL_TWEETS',
+        operationName: 'HomeTimeline',
+        context: 'for_you',
+        tweets: [followedGql],
+      });
+      await new Promise((r) => setTimeout(r, 25));
 
-    const followedCell = document.getElementById('followed-home-cell')!;
-    const unprotectBtn = followedCell.querySelector<HTMLButtonElement>(
-      '[data-xp-action="unprotect-following"]',
-    );
-    expect(unprotectBtn?.textContent).toBe('开启净化');
+      const followedCell = document.getElementById('followed-home-cell')!;
+      const unprotectBtn = followedCell.querySelector<HTMLButtonElement>(
+        '[data-xp-action="unprotect-following"]',
+      );
+      expect(unprotectBtn?.textContent).toBe('开启净化');
 
-    const evalCountBeforeUnprotect = sentMessages.filter((m) => m.type === 'EVALUATE_TWEETS').length;
-    eventOrder.length = 0;
-    unprotectBtn!.click();
+      const evalCountBeforeUnprotect = sentMessages.filter((m) => m.type === 'EVALUATE_TWEETS').length;
+      eventOrder.length = 0;
+      unprotectBtn!.click();
 
-    // While TOGGLE_FOLLOWING_PROTECTION_OVERRIDE is still pending, EVALUATE_TWEETS must NOT fire yet!
-    await new Promise((r) => setTimeout(r, 200));
-    expect(eventOrder).toEqual(['TOGGLE_START']);
-    expect(sentMessages.filter((m) => m.type === 'EVALUATE_TWEETS').length).toBe(
-      evalCountBeforeUnprotect,
-    );
+      // While TOGGLE_FOLLOWING_PROTECTION_OVERRIDE is still pending, EVALUATE_TWEETS must NOT fire yet!
+      await new Promise((r) => setTimeout(r, 200));
+      expect(eventOrder).toEqual(['TOGGLE_START']);
+      expect(sentMessages.filter((m) => m.type === 'EVALUATE_TWEETS').length).toBe(
+        evalCountBeforeUnprotect,
+      );
 
-    // Once background finishes persisting the override, re-evaluation fires cleanly!
-    resolveToggle();
-    await new Promise((r) => setTimeout(r, 240));
+      // Once background finishes persisting the override, re-evaluation fires cleanly!
+      resolveToggle();
+      await new Promise((r) => setTimeout(r, 240));
 
-    expect(
-      sentMessages.some(
-        (m) =>
-          m.type === 'TOGGLE_FOLLOWING_PROTECTION_OVERRIDE' &&
-          m.handle === 'NoisyFollow' &&
-          m.unprotect === true,
-      ),
-    ).toBe(true);
-    expect(eventOrder).toEqual(['TOGGLE_START', 'TOGGLE_RESOLVED', 'EVALUATE_TWEETS']);
-    expect(sentMessages.filter((m) => m.type === 'EVALUATE_TWEETS').length).toBeGreaterThan(
-      evalCountBeforeUnprotect,
-    );
+      expect(
+        sentMessages.some(
+          (m) =>
+            m.type === 'TOGGLE_FOLLOWING_PROTECTION_OVERRIDE' &&
+            m.handle === 'NoisyFollow' &&
+            m.unprotect === true,
+        ),
+      ).toBe(true);
+      expect(eventOrder).toEqual(['TOGGLE_START', 'TOGGLE_RESOLVED', 'EVALUATE_TWEETS']);
+      expect(sentMessages.filter((m) => m.type === 'EVALUATE_TWEETS').length).toBeGreaterThan(
+        evalCountBeforeUnprotect,
+      );
+    } finally {
+      window.removeEventListener('message', onWinMsg);
+      (capturedPort as MessagePort | null)?.close();
+      window.postMessage = originalPostMessage;
+    }
   });
 
   it('attaches SSR <main> article focal parentTweet & Snowflake replyLatencySec to Page-1 TweetDetail replies', async () => {
@@ -652,5 +703,347 @@ describe('XPurifyContentController (ISOLATED world)', () => {
     expect(sentReply.parentTweet?.tweetId).toBe(focalId);
     expect(sentReply.parentTweet?.text).toBe('Learn more words so your prompts are precise.');
     expect(sentReply.replyLatencySec).toBe(45);
+  });
+
+  it('rejects forged window.postMessage payloads once connected and flushes buffered GraphQL tweets when MAIN boots before ISOLATED', async () => {
+    window.history.replaceState({}, '', '/home');
+    document.body.innerHTML = `
+      <div role="tablist">
+        <a role="tab" aria-selected="true">For you</a>
+      </div>
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Early Author</span><span>@early_author</span></div>
+          <a href="/early_author/status/999000111"><time datetime="2026-12-14T11:00:00Z">1h</time></a>
+          <div data-testid="tweetText">DOM preview text</div>
+        </article>
+      </div>
+    `;
+
+    const originalFetch = window.fetch;
+    const originalPostMessage = window.postMessage.bind(window);
+    let teardownMain: (() => void) | null = null;
+
+    window.postMessage = ((data: unknown, targetOrigin?: string, transfer?: Transferable[]) => {
+      if (targetOrigin && targetOrigin !== '*' && targetOrigin !== window.location.origin) return;
+      const ports = (transfer ?? []).filter((t): t is MessagePort => t instanceof MessagePort);
+      queueMicrotask(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data,
+            source: window,
+            origin: window.location.origin,
+            ports,
+          }),
+        );
+      });
+    }) as typeof window.postMessage;
+
+    const sampleHome = {
+      data: {
+        home: {
+          home_timeline_urt: {
+            instructions: [
+              {
+                type: 'TimelineAddEntries',
+                entries: [
+                  {
+                    entryId: 'tweet-999000111',
+                    content: {
+                      entryType: 'TimelineTimelineItem',
+                      itemContent: {
+                        tweet_results: {
+                          result: {
+                            __typename: 'Tweet',
+                            rest_id: '999000111',
+                            core: {
+                              user_results: {
+                                result: {
+                                  rest_id: '701',
+                                  core: { screen_name: 'early_author', name: 'Early Author' },
+                                },
+                              },
+                            },
+                            legacy: {
+                              full_text: 'Buffered GraphQL full text before isolated booted',
+                              created_at: 'Mon Dec 14 11:30:00 +0000 2026',
+                              extended_entities: {
+                                media: [
+                                  {
+                                    id_str: 'm_ok_1',
+                                    type: 'photo',
+                                    media_url_https: 'https://pbs.twimg.com/media/valid.jpg',
+                                  },
+                                ],
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    window.fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify(sampleHome), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    ) as unknown as typeof window.fetch;
+
+    let observedNonce: unknown = undefined;
+    const passiveListener = (e: MessageEvent): void => {
+      const d = e.data as Record<string, unknown> | null;
+      if (d?.channel === XP_BRIDGE_CHANNEL && 'nonce' in d) {
+        observedNonce = d.nonce;
+      }
+    };
+    window.addEventListener('message', passiveListener);
+
+    try {
+      // Boot MAIN hook BEFORE ISOLATED and trigger an early GraphQL fetch
+      teardownMain = installMainHook(window);
+      await window.fetch('https://api.x.com/graphql/hash1/HomeTimeline?variables={}');
+      await new Promise((r) => setTimeout(r, 20));
+
+      // Now boot ISOLATED; buffered GraphQL tweet must be flushed over MessageChannel
+      controller = new XPurifyContentController(document, window);
+      controller.start();
+      await new Promise((r) => setTimeout(r, 240));
+
+      expect(observedNonce).toBeUndefined();
+
+      // Forged window.postMessage XP_X_HTTP_ALERT from a page script must be completely ignored
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: {
+            channel: XP_BRIDGE_CHANNEL,
+            type: 'XP_X_HTTP_ALERT',
+            status: 429,
+            url: 'https://x.com/i/api/graphql/verify-test',
+            reason: 'verify-marker-429',
+          },
+          source: window,
+          origin: window.location.origin,
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 30));
+      expect(sentMessages.some((m) => m.type === 'REPORT_X_HTTP_ALERT')).toBe(false);
+
+      // Verify the legitimate buffered GraphQL tweet (with allowlisted pbs.twimg.com media) reached EVALUATE_TWEETS
+      const evalTweets = sentMessages
+        .filter((m): m is Extract<RuntimeMessage, { type: 'EVALUATE_TWEETS' }> => m.type === 'EVALUATE_TWEETS')
+        .flatMap((m) => m.tweets);
+      const merged = evalTweets.find((t) => t.tweetId === '999000111');
+      expect(merged).toBeDefined();
+      expect(merged?.text).toBe('Buffered GraphQL full text before isolated booted');
+      expect(merged?.media[0]?.url).toBe('https://pbs.twimg.com/media/valid.jpg');
+    } finally {
+      window.removeEventListener('message', passiveListener);
+      teardownMain?.();
+      window.postMessage = originalPostMessage;
+      window.fetch = originalFetch;
+    }
+  });
+
+  it('rejects bridged XP_GQL_TWEETS with non-allowlisted media URLs or malformed fields before EVALUATE_TWEETS', async () => {
+    window.history.replaceState({}, '', '/home');
+    document.body.innerHTML = `
+      <div role="tablist">
+        <a role="tab" aria-selected="true">For you</a>
+      </div>
+      <div data-testid="cellInnerDiv" id="cell-bad-media">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Target One</span><span>@target_one</span></div>
+          <a href="/target_one/status/777001"><time datetime="2026-12-14T11:00:00Z">1h</time></a>
+          <div data-testid="tweetText">Original DOM text 1</div>
+        </article>
+      </div>
+      <div data-testid="cellInnerDiv" id="cell-good-media">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Target Two</span><span>@target_two</span></div>
+          <a href="/target_two/status/777002"><time datetime="2026-12-14T11:00:00Z">1h</time></a>
+          <div data-testid="tweetText">Original DOM text 2</div>
+        </article>
+      </div>
+    `;
+
+    const originalPostMessage = window.postMessage.bind(window);
+    let capturedPort: MessagePort | null = null;
+    window.postMessage = ((data: unknown, targetOrigin?: string, transfer?: Transferable[]) => {
+      if (targetOrigin && targetOrigin !== '*' && targetOrigin !== window.location.origin) return;
+      const ports = (transfer ?? []).filter((t): t is MessagePort => t instanceof MessagePort);
+      queueMicrotask(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data,
+            source: window,
+            origin: window.location.origin,
+            ports,
+          }),
+        );
+      });
+    }) as typeof window.postMessage;
+
+    const onWinMsg = (e: MessageEvent): void => {
+      const d = e.data as { channel?: string; type?: string } | null;
+      if (d?.channel === XP_BRIDGE_CHANNEL && d.type === 'XP_BRIDGE_HELLO' && !capturedPort && e.ports?.[0]) {
+        capturedPort = e.ports[0];
+        capturedPort.postMessage({
+          channel: XP_BRIDGE_CHANNEL,
+          type: 'XP_BRIDGE_HELLO',
+          ack: true,
+        });
+      }
+    };
+    window.addEventListener('message', onWinMsg);
+
+    try {
+      controller = new XPurifyContentController(document, window);
+      controller.start();
+      // Wait for handshake port capture before the 150ms evaluation flush
+      await new Promise((r) => setTimeout(r, 30));
+      expect(capturedPort).not.toBeNull();
+
+      const baseAuthor = {
+        userId: '100',
+        handle: 'target_one',
+        handleLower: 'target_one',
+        displayName: 'Target One',
+        isBlueVerified: false,
+        viewerFollowing: false,
+        viewerFollowedBy: false,
+        viewerBlocking: false,
+        viewerMuting: false,
+      };
+
+      // Send a batch containing spoofed/malformed tweets AND one valid allowlisted tweet
+      capturedPort!.postMessage({
+        channel: XP_BRIDGE_CHANNEL,
+        type: 'XP_GQL_TWEETS',
+        operationName: 'HomeTimeline',
+        context: 'for_you',
+        tweets: [
+          // 1. Non-allowlisted media host (attacker URL)
+          {
+            tweetId: '777001',
+            context: 'for_you',
+            text: 'SPOOFED TEXT SHOULD BE REJECTED',
+            author: baseAuthor,
+            isReply: false,
+            isRetweet: false,
+            isQuote: false,
+            media: [{ id: 'm1', kind: 'photo', url: 'https://attacker.invalid/ssrf.png' }],
+            expandedUrls: [],
+            hashtags: [],
+            source: 'graphql',
+            capturedAt: Date.now(),
+          },
+          // 2. HTTP (non-HTTPS) twimg URL
+          {
+            tweetId: '777001',
+            context: 'for_you',
+            text: 'SPOOFED HTTP MEDIA SHOULD BE REJECTED',
+            author: baseAuthor,
+            isReply: false,
+            isRetweet: false,
+            isQuote: false,
+            media: [{ id: 'm2', kind: 'photo', url: 'http://pbs.twimg.com/media/insecure.jpg' }],
+            expandedUrls: [],
+            hashtags: [],
+            source: 'graphql',
+            capturedAt: Date.now(),
+          },
+          // 3. Non-numeric tweetId
+          {
+            tweetId: 'not-a-number',
+            context: 'for_you',
+            text: 'BAD ID',
+            author: baseAuthor,
+            isReply: false,
+            isRetweet: false,
+            isQuote: false,
+            media: [],
+            expandedUrls: [],
+            hashtags: [],
+            source: 'graphql',
+            capturedAt: Date.now(),
+          },
+          // 4. Oversized text (> 30,000 chars)
+          {
+            tweetId: '777001',
+            context: 'for_you',
+            text: 'A'.repeat(30_005),
+            author: baseAuthor,
+            isReply: false,
+            isRetweet: false,
+            isQuote: false,
+            media: [],
+            expandedUrls: [],
+            hashtags: [],
+            source: 'graphql',
+            capturedAt: Date.now(),
+          },
+          // 5. Valid tweet with allowlisted video.twimg.com & abs.twimg.com HTTPS media
+          {
+            tweetId: '777002',
+            context: 'for_you',
+            text: 'Valid GraphQL enriched text',
+            author: {
+              ...baseAuthor,
+              handle: 'target_two',
+              handleLower: 'target_two',
+              displayName: 'Target Two',
+              avatarUrl: 'https://abs.twimg.com/sticky/default_profile_images/default.png',
+            },
+            isReply: false,
+            isRetweet: false,
+            isQuote: false,
+            media: [
+              {
+                id: 'm_vid',
+                kind: 'video_poster',
+                url: 'https://video.twimg.com/ext_tw_video_thumb/123/pu/img/thumb.jpg',
+              },
+            ],
+            expandedUrls: [],
+            hashtags: [],
+            source: 'graphql',
+            capturedAt: Date.now(),
+          },
+        ],
+      });
+
+      await new Promise((r) => setTimeout(r, 240));
+
+      const evaluatedTweets = sentMessages
+        .filter((m): m is Extract<RuntimeMessage, { type: 'EVALUATE_TWEETS' }> => m.type === 'EVALUATE_TWEETS')
+        .flatMap((m) => m.tweets);
+
+      const t1 = evaluatedTweets.find((t) => t.tweetId === '777001');
+      expect(t1).toBeDefined();
+      // Spoofed GraphQL entries for 777001 were rejected, so DOM fallback text remained untouched with no attacker media
+      expect(t1?.text).toBe('Original DOM text 1');
+      expect(t1?.media).toEqual([]);
+
+      const t2 = evaluatedTweets.find((t) => t.tweetId === '777002');
+      expect(t2).toBeDefined();
+      expect(t2?.text).toBe('Valid GraphQL enriched text');
+      expect(t2?.media[0]?.url).toBe(
+        'https://video.twimg.com/ext_tw_video_thumb/123/pu/img/thumb.jpg',
+      );
+      expect(evaluatedTweets.some((t) => t.tweetId === 'not-a-number')).toBe(false);
+    } finally {
+      window.removeEventListener('message', onWinMsg);
+      (capturedPort as MessagePort | null)?.close();
+      window.postMessage = originalPostMessage;
+    }
   });
 });

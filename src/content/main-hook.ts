@@ -92,16 +92,15 @@ export function installMainHook(win: Window = window): () => void {
   }
   flaggedWin[HOOK_FLAG] = true;
 
-  let activeNonce: string | null = null;
+  let activePort: MessagePort | null = null;
   let bufferedTweetCount = 0;
   const tweetBuffer: BufferedTweetBatch[] = [];
   const alertBuffer: BufferedHttpAlert[] = [];
 
   const postToBridge = (msg: MainWorldBridgeMessage): void => {
+    if (!activePort) return;
     try {
-      const origin = win.location?.origin;
-      const targetOrigin = origin && origin !== 'null' ? origin : '*';
-      win.postMessage(msg, targetOrigin);
+      activePort.postMessage(msg);
     } catch {
       // Never throw into X's runtime
     }
@@ -114,10 +113,9 @@ export function installMainHook(win: Window = window): () => void {
   ): void => {
     if (tweets.length === 0) return;
 
-    if (activeNonce) {
+    if (activePort) {
       postToBridge({
         channel: XP_BRIDGE_CHANNEL,
-        nonce: activeNonce,
         type: 'XP_GQL_TWEETS',
         operationName,
         context,
@@ -141,10 +139,9 @@ export function installMainHook(win: Window = window): () => void {
   };
 
   const emitHttpAlert = (status: number, url: string, reason: string): void => {
-    if (activeNonce) {
+    if (activePort) {
       postToBridge({
         channel: XP_BRIDGE_CHANNEL,
-        nonce: activeNonce,
         type: 'XP_X_HTTP_ALERT',
         status,
         url,
@@ -160,13 +157,12 @@ export function installMainHook(win: Window = window): () => void {
   };
 
   const flushBuffers = (): void => {
-    if (!activeNonce) return;
+    if (!activePort) return;
     while (alertBuffer.length > 0) {
       const alert = alertBuffer.shift();
       if (!alert) continue;
       postToBridge({
         channel: XP_BRIDGE_CHANNEL,
-        nonce: activeNonce,
         type: 'XP_X_HTTP_ALERT',
         status: alert.status,
         url: alert.url,
@@ -178,7 +174,6 @@ export function installMainHook(win: Window = window): () => void {
       if (!batch) continue;
       postToBridge({
         channel: XP_BRIDGE_CHANNEL,
-        nonce: activeNonce,
         type: 'XP_GQL_TWEETS',
         operationName: batch.operationName,
         context: batch.context,
@@ -190,6 +185,7 @@ export function installMainHook(win: Window = window): () => void {
 
   const handleBridgeMessage = (event: MessageEvent): void => {
     try {
+      if (activePort) return;
       if (event.source !== win) return;
       if (win.location?.origin && win.location.origin !== 'null' && event.origin !== win.location.origin) {
         return;
@@ -198,13 +194,14 @@ export function installMainHook(win: Window = window): () => void {
       if (!data || data.channel !== XP_BRIDGE_CHANNEL) return;
       if (data.type !== 'XP_BRIDGE_HELLO') return;
       if (data.ack === true) return;
-      if (typeof data.nonce !== 'string' || data.nonce.length === 0) return;
 
-      // Update active nonce (if new) and always reply with ack: true
-      activeNonce = data.nonce;
+      const transferredPort = event.ports?.[0];
+      if (!transferredPort || typeof transferredPort.postMessage !== 'function') return;
+
+      activePort = transferredPort;
+      win.removeEventListener('message', handleBridgeMessage);
       postToBridge({
         channel: XP_BRIDGE_CHANNEL,
-        nonce: activeNonce,
         type: 'XP_BRIDGE_HELLO',
         ack: true,
       });
@@ -382,6 +379,14 @@ export function installMainHook(win: Window = window): () => void {
 
   return () => {
     win.removeEventListener('message', handleBridgeMessage);
+    if (activePort) {
+      try {
+        activePort.close();
+      } catch {
+        // ignore
+      }
+      activePort = null;
+    }
     if (originalFetch) {
       win.fetch = originalFetch;
     }

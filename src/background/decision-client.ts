@@ -1,4 +1,5 @@
 import { GEMINI_API_CONFIG } from '@shared/constants';
+import { isAllowedTwitterMediaUrl } from '@shared/validation';
 import type {
   DecisionAnswer,
   DecisionAnswerChoice,
@@ -237,6 +238,9 @@ export async function fetchImageAsInlineBase64(
   timeoutMs = 8000,
   fetchImpl?: typeof fetch,
 ): Promise<{ data: string; mimeType: SupportedImageMimeType } | null> {
+  if (!isAllowedTwitterMediaUrl(url)) {
+    return null;
+  }
   const doFetch = resolveFetch(fetchImpl);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -246,6 +250,9 @@ export async function fetchImageAsInlineBase64(
       signal: controller.signal,
     });
     if (!response.ok) return null;
+    if (response.url && !isAllowedTwitterMediaUrl(response.url)) {
+      return null;
+    }
 
     const contentLengthHeader = response.headers.get('content-length');
     if (contentLengthHeader) {

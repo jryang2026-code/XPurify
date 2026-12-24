@@ -8,6 +8,11 @@
 import { DEFAULT_SETTINGS } from '@shared/constants';
 import { normalizeHandle, toPublicSettings } from '@shared/storage';
 import {
+  isAllowedXAlertUrl,
+  sanitizeAlertReason,
+  validateBridgedTweetBatch,
+} from '@shared/validation';
+import {
   XP_BRIDGE_CHANNEL,
   type BackgroundToContentMessage,
   type MainWorldBridgeMessage,
@@ -60,11 +65,14 @@ function setBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, limit: number): v
   }
 }
 
-function generateNonce(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
+function closeBridgePort(port: MessagePort | null | undefined): void {
+  if (!port) return;
+  port.onmessage = null;
+  try {
+    port.close();
+  } catch {
+    // ignore
   }
-  return `xp_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 }
 
 export function isContextScannable(
@@ -111,10 +119,11 @@ async function sendRuntimeMessage<T extends RuntimeMessage['type']>(
 export class XPurifyContentController {
   private readonly doc: Document;
   private readonly win: Window;
-  private readonly nonce: string;
 
   private settings: PublicExtensionSettings = toPublicSettings(DEFAULT_SETTINGS);
   private bridgeConnected = false;
+  private bridgePort: MessagePort | null = null;
+  private pendingBridgePorts: MessagePort[] = [];
   private handshakeTimers: number[] = [];
   private tracker: TweetDomTracker | null = null;
   private themeObserver: MutationObserver | null = null;
@@ -131,7 +140,6 @@ export class XPurifyContentController {
   private batchTimer: number | null = null;
   private started = false;
 
-  private readonly boundWindowMessage: (event: MessageEvent) => void;
   private readonly boundRuntimeMessage: (
     message: BackgroundToContentMessage,
     sender: chrome.runtime.MessageSender,
@@ -141,9 +149,7 @@ export class XPurifyContentController {
   constructor(doc: Document = document, win: Window = window) {
     this.doc = doc;
     this.win = win;
-    this.nonce = generateNonce();
 
-    this.boundWindowMessage = (event) => this.handleWindowMessage(event);
     this.boundRuntimeMessage = (message, _sender, sendResponse) =>
       this.handleRuntimeMessage(message, sendResponse);
   }
@@ -152,8 +158,7 @@ export class XPurifyContentController {
     if (this.started) return;
     this.started = true;
 
-    // 1. Register MAIN-world bridge listener & initiate handshake
-    this.win.addEventListener('message', this.boundWindowMessage);
+    // 1. Initiate one-time MessageChannel port handshake with MAIN-world hook
     this.initiateBridgeHandshake();
 
     // 2. Register Background SW push/command listener
@@ -203,7 +208,6 @@ export class XPurifyContentController {
     if (!this.started) return;
     this.started = false;
 
-    this.win.removeEventListener('message', this.boundWindowMessage);
     if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
       chrome.runtime.onMessage.removeListener(this.boundRuntimeMessage);
     }
@@ -211,6 +215,14 @@ export class XPurifyContentController {
       this.win.clearTimeout(timer);
     }
     this.handshakeTimers = [];
+
+    closeBridgePort(this.bridgePort);
+    this.bridgePort = null;
+    for (const port of this.pendingBridgePorts) {
+      closeBridgePort(port);
+    }
+    this.pendingBridgePorts = [];
+    this.bridgeConnected = false;
 
     if (this.batchTimer !== null) {
       this.win.clearTimeout(this.batchTimer);
@@ -225,17 +237,27 @@ export class XPurifyContentController {
   }
 
   private initiateBridgeHandshake(): void {
+    const MessageChannelCtor =
+      (this.win as Window & { MessageChannel?: typeof MessageChannel }).MessageChannel ??
+      globalThis.MessageChannel;
+    if (typeof MessageChannelCtor !== 'function') return;
+
     const sendHello = (): void => {
-      if (this.bridgeConnected) return;
+      if (this.bridgeConnected || !this.started) return;
       const origin = this.win.location?.origin;
       const targetOrigin = origin && origin !== 'null' ? origin : '*';
+      const channel = new MessageChannelCtor();
+      const localPort = channel.port1;
+      localPort.onmessage = (event: MessageEvent) => this.handleBridgePortMessage(localPort, event);
+      localPort.start?.();
+      this.pendingBridgePorts.push(localPort);
+
       const msg: MainWorldBridgeMessage = {
         channel: XP_BRIDGE_CHANNEL,
-        nonce: this.nonce,
         type: 'XP_BRIDGE_HELLO',
         ack: false,
       };
-      this.win.postMessage(msg, targetOrigin);
+      this.win.postMessage(msg, targetOrigin, [channel.port2]);
     };
 
     sendHello();
@@ -282,44 +304,60 @@ export class XPurifyContentController {
     }
   }
 
-  private handleWindowMessage(event: MessageEvent): void {
-    if (event.source !== this.win) return;
-    if (
-      this.win.location?.origin &&
-      this.win.location.origin !== 'null' &&
-      event.origin !== this.win.location.origin
-    ) {
+  private handleBridgePortMessage(port: MessagePort, event: MessageEvent): void {
+    if (this.bridgeConnected && port !== this.bridgePort) {
+      closeBridgePort(port);
       return;
     }
 
     const data = event.data as Partial<MainWorldBridgeMessage> | null;
     if (!data || data.channel !== XP_BRIDGE_CHANNEL) return;
-    if (data.nonce !== this.nonce) return;
 
     if (data.type === 'XP_BRIDGE_HELLO') {
       // Only treat MAIN hook's explicit ack: true reply as handshake completion
       if (data.ack !== true) return;
-      this.bridgeConnected = true;
-      for (const t of this.handshakeTimers) {
-        this.win.clearTimeout(t);
+      if (!this.bridgeConnected) {
+        this.bridgeConnected = true;
+        this.bridgePort = port;
+        for (const t of this.handshakeTimers) {
+          this.win.clearTimeout(t);
+        }
+        this.handshakeTimers = [];
+        for (const pending of this.pendingBridgePorts) {
+          if (pending !== port) {
+            closeBridgePort(pending);
+          }
+        }
+        this.pendingBridgePorts = [];
       }
-      this.handshakeTimers = [];
       return;
     }
 
-    if (data.type === 'XP_X_HTTP_ALERT' && typeof data.status === 'number' && data.url) {
+    if (data.type === 'XP_X_HTTP_ALERT') {
+      if (
+        typeof data.status !== 'number' ||
+        !Number.isInteger(data.status) ||
+        data.status < 100 ||
+        data.status > 599
+      ) {
+        return;
+      }
+      if (!isAllowedXAlertUrl(data.url)) return;
+
       void sendRuntimeMessage({
         type: 'REPORT_X_HTTP_ALERT',
         status: data.status,
         url: data.url,
-        reason: data.reason || `X HTTP ${data.status}`,
+        reason: sanitizeAlertReason(data.reason || `X HTTP ${data.status}`),
       });
       return;
     }
 
     if (data.type === 'XP_GQL_TWEETS' && Array.isArray(data.tweets)) {
-      this.bridgeConnected = true;
-      this.ingestGraphQLTweets(data.tweets);
+      const validTweets = validateBridgedTweetBatch(data.tweets);
+      if (validTweets.length > 0) {
+        this.ingestGraphQLTweets(validTweets);
+      }
     }
   }
 
