@@ -680,6 +680,51 @@ function partitionIntoWorkUnits(
   return units;
 }
 
+class SharedConcurrencyLimiter {
+  private active = 0;
+  private readonly queue: Array<{ limit: number; grant: () => void }> = [];
+
+  async run<T>(limit: number, task: () => Promise<T>): Promise<T> {
+    const effectiveLimit = Math.max(1, limit);
+    await this.acquire(effectiveLimit);
+    try {
+      return await task();
+    } finally {
+      this.release();
+    }
+  }
+
+  private acquire(limit: number): Promise<void> {
+    if (this.active < limit) {
+      this.active++;
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      this.queue.push({ limit, grant: resolve });
+    });
+  }
+
+  private release(): void {
+    this.active = Math.max(0, this.active - 1);
+    this.drain();
+  }
+
+  private drain(): void {
+    for (let i = 0; i < this.queue.length; ) {
+      const entry = this.queue[i];
+      if (entry && this.active < entry.limit) {
+        this.queue.splice(i, 1);
+        this.active++;
+        entry.grant();
+      } else {
+        i++;
+      }
+    }
+  }
+}
+
+const sharedDecisionLimiter = new SharedConcurrencyLimiter();
+
 async function runWithConcurrency<T, R>(
   items: readonly T[],
   limit: number,
@@ -821,23 +866,24 @@ export async function evaluateTweetsPipeline(
       }
     } else {
       const workUnits = partitionIntoWorkUnits(toEvaluate, settings);
-      const invokeDecision = async (batch: BuiltDecisionBatch): Promise<DecisionCallResult> => {
-        if (options?.decisionCaller) {
-          return options.decisionCaller(batch, settings);
-        }
-        return callDecisionsApi({
-          apiKey: settings.api.geminiApiKey,
-          request: batch.request,
-          timeoutMs: settings.api.requestTimeoutMs,
-          fetchImpl: options?.fetchImpl,
-          sleepImpl: options?.sleepImpl,
-        });
-      };
-
       const concurrencyLimit =
         settings.api.apiTier === 'paid'
           ? PAID_TIER_MAX_CONCURRENT_REQUESTS
           : FREE_TIER_MAX_CONCURRENT_REQUESTS;
+
+      const invokeDecision = async (batch: BuiltDecisionBatch): Promise<DecisionCallResult> =>
+        sharedDecisionLimiter.run(concurrencyLimit, async () => {
+          if (options?.decisionCaller) {
+            return options.decisionCaller(batch, settings);
+          }
+          return callDecisionsApi({
+            apiKey: settings.api.geminiApiKey,
+            request: batch.request,
+            timeoutMs: settings.api.requestTimeoutMs,
+            fetchImpl: options?.fetchImpl,
+            sleepImpl: options?.sleepImpl,
+          });
+        });
 
       const outcomes = await runWithConcurrency(
         workUnits,
