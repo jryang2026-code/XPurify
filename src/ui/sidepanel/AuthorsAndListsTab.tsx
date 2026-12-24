@@ -1,18 +1,15 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import {
   ClipboardList,
   Eye,
   EyeOff,
   Flame,
-  Plus,
   ShieldAlert,
   ShieldPlus,
   Sparkles,
   UserCheck,
   Users,
-  X,
 } from 'lucide-react';
-import { normalizeHandle } from '@shared/storage';
 import type {
   ActionAuditEntry,
   ActionExecutionMethod,
@@ -23,6 +20,7 @@ import type {
   StageAuthorInput,
 } from '@shared/types';
 import { AuthorAvatar, EmptyState, SectionCard } from '@ui/shared/components';
+import { HandleListEditor } from '@ui/shared/HandleListEditor';
 import { formatClockTime, formatRelativeTime } from '@ui/shared/runtime';
 import type { MutationOutcome } from '@ui/shared/useDashboard';
 
@@ -75,70 +73,9 @@ export function AuthorsAndListsTab({
   onNotify,
 }: AuthorsAndListsTabProps) {
   const [subView, setSubView] = useState<SubView>('offenders');
-  const [whitelistInput, setWhitelistInput] = useState('');
-  const [localMuteInput, setLocalMuteInput] = useState('');
-  const [overrideInput, setOverrideInput] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const localMuteSet = new Set(settings.filter.localMuteHandles);
-
-  const handleAddWhitelist = async (e: FormEvent) => {
-    e.preventDefault();
-    const norm = normalizeHandle(whitelistInput);
-    if (!norm) return;
-    const res = await onTrust({ handle: norm });
-    if (res.ok) {
-      setWhitelistInput('');
-      onNotify('success', `已添加 @${norm} 到白名单`);
-    } else {
-      onNotify('error', res.error || '添加白名单失败');
-    }
-  };
-
-  const handleAddLocalMute = async (e: FormEvent) => {
-    e.preventDefault();
-    const norm = normalizeHandle(localMuteInput);
-    if (!norm) return;
-    const res = await onLocalMute({ handle: norm, reason: '手动添加本地屏蔽' });
-    if (res.ok) {
-      setLocalMuteInput('');
-      onNotify('success', `已本地屏蔽 @${norm}（$0 API 成本）`);
-    } else {
-      onNotify('error', res.error || '添加本地屏蔽失败');
-    }
-  };
-
-  const handleAddOverride = async (e: FormEvent) => {
-    e.preventDefault();
-    const norm = normalizeHandle(overrideInput);
-    if (!norm) return;
-    const current = settings.filter.unprotectedFollowingHandles;
-    if (current.includes(norm)) {
-      setOverrideInput('');
-      return;
-    }
-    const res = await onUpdateSettings({
-      filter: { unprotectedFollowingHandles: [...current, norm] },
-    });
-    if (res.ok) {
-      setOverrideInput('');
-      onNotify('success', `已将 @${norm} 加入已关注例外（允许过滤）`);
-    } else {
-      onNotify('error', res.error || '更新例外列表失败');
-    }
-  };
-
-  const handleRemoveOverride = async (handle: string) => {
-    const next = settings.filter.unprotectedFollowingHandles.filter((h) => h !== handle);
-    const res = await onUpdateSettings({
-      filter: { unprotectedFollowingHandles: next },
-    });
-    if (res.ok) {
-      onNotify('info', `已移出例外：@${handle}`);
-    } else {
-      onNotify('error', res.error || '移除失败');
-    }
-  };
 
   return (
     <div className="space-y-3" data-testid="tab-authors-lists">
@@ -350,50 +287,33 @@ export function AuthorsAndListsTab({
             icon={<Sparkles className="h-4 w-4 text-emerald-400" />}
             tone="emerald"
           >
-            <form onSubmit={(e) => void handleAddWhitelist(e)} className="flex gap-1.5">
-              <input
-                type="text"
-                value={whitelistInput}
-                data-testid="input-whitelist-handle"
-                onChange={(e) => setWhitelistInput(e.target.value)}
-                placeholder="输入 @handle，例如 alice_dev"
-                className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500/60 focus:outline-none"
-              />
-              <button
-                type="submit"
-                data-testid="btn-add-whitelist"
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-medium text-emerald-200 ring-1 ring-emerald-500/35 hover:bg-emerald-500/30"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>添加</span>
-              </button>
-            </form>
-
-            {settings.filter.whitelistHandles.length > 0 ? (
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {settings.filter.whitelistHandles.map((h) => (
-                  <span
-                    key={h}
-                    className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-950/60 px-2 py-0.5 text-[11px] text-emerald-200"
-                  >
-                    <span>@{h}</span>
-                    <button
-                      type="button"
-                      aria-label={`移出白名单 @${h}`}
-                      onClick={async () => {
-                        const res = await onUntrust(h);
-                        if (res.ok) onNotify('info', `已将 @${h} 移出白名单`);
-                      }}
-                      className="cursor-pointer rounded-full p-0.5 hover:bg-emerald-500/25"
-                    >
-                      <X className="h-2.5 w-2.5" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-2 text-[11px] text-slate-500">当前暂无自定义白名单账号</p>
-            )}
+            <HandleListEditor
+              frameless
+              handles={settings.filter.whitelistHandles}
+              placeholder="输入 @handle，例如 alice_dev"
+              badgeCls="border-emerald-500/30 bg-emerald-950/60 text-emerald-200"
+              submitLabel="添加"
+              emptyText="当前暂无自定义白名单账号"
+              removeAriaLabel={(h) => `移出白名单 @${h}`}
+              inputTestId="input-whitelist-handle"
+              submitTestId="btn-add-whitelist"
+              inputClassName="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500/60 focus:outline-none"
+              submitClassName="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-medium text-emerald-200 ring-1 ring-emerald-500/35 hover:bg-emerald-500/30"
+              removeButtonClassName="cursor-pointer rounded-full p-0.5 hover:bg-emerald-500/25"
+              onAdd={async (norm) => {
+                const res = await onTrust({ handle: norm });
+                if (res.ok) {
+                  onNotify('success', `已添加 @${norm} 到白名单`);
+                  return true;
+                }
+                onNotify('error', res.error || '添加白名单失败');
+                return false;
+              }}
+              onRemove={async (h) => {
+                const res = await onUntrust(h);
+                if (res.ok) onNotify('info', `已将 @${h} 移出白名单`);
+              }}
+            />
           </SectionCard>
 
           {/* Local Mute List */}
@@ -402,48 +322,31 @@ export function AuthorsAndListsTab({
             subtitle="不调用 X 接口，直接本地即时折叠该账号所有推文与回复"
             icon={<EyeOff className="h-4 w-4 text-sky-400" />}
           >
-            <form onSubmit={(e) => void handleAddLocalMute(e)} className="flex gap-1.5">
-              <input
-                type="text"
-                value={localMuteInput}
-                onChange={(e) => setLocalMuteInput(e.target.value)}
-                placeholder="输入 @handle 加入本地屏蔽"
-                className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0]/60 focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#1D9BF0]/20 px-2.5 py-1.5 text-xs font-medium text-sky-200 ring-1 ring-[#1D9BF0]/35 hover:bg-[#1D9BF0]/30"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>屏蔽</span>
-              </button>
-            </form>
-
-            {settings.filter.localMuteHandles.length > 0 ? (
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {settings.filter.localMuteHandles.map((h) => (
-                  <span
-                    key={h}
-                    className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-950/50 px-2 py-0.5 text-[11px] text-sky-200"
-                  >
-                    <span>@{h}</span>
-                    <button
-                      type="button"
-                      aria-label={`取消本地屏蔽 @${h}`}
-                      onClick={async () => {
-                        const res = await onLocalUnmute(h);
-                        if (res.ok) onNotify('info', `已取消本地屏蔽 @${h}`);
-                      }}
-                      className="cursor-pointer rounded-full p-0.5 hover:bg-sky-500/25"
-                    >
-                      <X className="h-2.5 w-2.5" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-2 text-[11px] text-slate-500">当前暂无本地屏蔽账号</p>
-            )}
+            <HandleListEditor
+              frameless
+              handles={settings.filter.localMuteHandles}
+              placeholder="输入 @handle 加入本地屏蔽"
+              badgeCls="border-sky-500/30 bg-sky-950/50 text-sky-200"
+              submitLabel="屏蔽"
+              emptyText="当前暂无本地屏蔽账号"
+              removeAriaLabel={(h) => `取消本地屏蔽 @${h}`}
+              inputClassName="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0]/60 focus:outline-none"
+              submitClassName="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#1D9BF0]/20 px-2.5 py-1.5 text-xs font-medium text-sky-200 ring-1 ring-[#1D9BF0]/35 hover:bg-[#1D9BF0]/30"
+              removeButtonClassName="cursor-pointer rounded-full p-0.5 hover:bg-sky-500/25"
+              onAdd={async (norm) => {
+                const res = await onLocalMute({ handle: norm, reason: '手动添加本地屏蔽' });
+                if (res.ok) {
+                  onNotify('success', `已本地屏蔽 @${norm}（$0 API 成本）`);
+                  return true;
+                }
+                onNotify('error', res.error || '添加本地屏蔽失败');
+                return false;
+              }}
+              onRemove={async (h) => {
+                const res = await onLocalUnmute(h);
+                if (res.ok) onNotify('info', `已取消本地屏蔽 @${h}`);
+              }}
+            />
           </SectionCard>
 
           {/* Following Protection Overrides */}
@@ -452,45 +355,46 @@ export function AuthorsAndListsTab({
             subtitle="即使开启了“自动保护已关注账号”，以下账号仍会被 AI 评估净化"
             icon={<Users className="h-4 w-4 text-amber-400" />}
           >
-            <form onSubmit={(e) => void handleAddOverride(e)} className="flex gap-1.5">
-              <input
-                type="text"
-                value={overrideInput}
-                onChange={(e) => setOverrideInput(e.target.value)}
-                placeholder="输入已关注但需过滤的 @handle"
-                className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-500/60 focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1.5 text-xs font-medium text-amber-200 ring-1 ring-amber-500/35 hover:bg-amber-500/30"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>添加</span>
-              </button>
-            </form>
-
-            {settings.filter.unprotectedFollowingHandles.length > 0 ? (
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {settings.filter.unprotectedFollowingHandles.map((h) => (
-                  <span
-                    key={h}
-                    className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-950/40 px-2 py-0.5 text-[11px] text-amber-200"
-                  >
-                    <span>@{h}</span>
-                    <button
-                      type="button"
-                      aria-label={`移除例外 @${h}`}
-                      onClick={() => void handleRemoveOverride(h)}
-                      className="cursor-pointer rounded-full p-0.5 hover:bg-amber-500/25"
-                    >
-                      <X className="h-2.5 w-2.5" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-2 text-[11px] text-slate-500">当前暂无已关注例外账号</p>
-            )}
+            <HandleListEditor
+              frameless
+              handles={settings.filter.unprotectedFollowingHandles}
+              placeholder="输入已关注但需过滤的 @handle"
+              badgeCls="border-amber-500/30 bg-amber-950/40 text-amber-200"
+              submitLabel="添加"
+              emptyText="当前暂无已关注例外账号"
+              removeAriaLabel={(h) => `移除例外 @${h}`}
+              inputClassName="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-500/60 focus:outline-none"
+              submitClassName="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1.5 text-xs font-medium text-amber-200 ring-1 ring-amber-500/35 hover:bg-amber-500/30"
+              removeButtonClassName="cursor-pointer rounded-full p-0.5 hover:bg-amber-500/25"
+              onAdd={async (norm) => {
+                const current = settings.filter.unprotectedFollowingHandles;
+                if (current.includes(norm)) {
+                  return true;
+                }
+                const res = await onUpdateSettings({
+                  filter: { unprotectedFollowingHandles: [...current, norm] },
+                });
+                if (res.ok) {
+                  onNotify('success', `已将 @${norm} 加入已关注例外（允许过滤）`);
+                  return true;
+                }
+                onNotify('error', res.error || '更新例外列表失败');
+                return false;
+              }}
+              onRemove={async (handle) => {
+                const next = settings.filter.unprotectedFollowingHandles.filter(
+                  (h) => h !== handle,
+                );
+                const res = await onUpdateSettings({
+                  filter: { unprotectedFollowingHandles: next },
+                });
+                if (res.ok) {
+                  onNotify('info', `已移出例外：@${handle}`);
+                } else {
+                  onNotify('error', res.error || '移除失败');
+                }
+              }}
+            />
           </SectionCard>
         </div>
       ) : null}

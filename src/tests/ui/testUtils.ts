@@ -38,7 +38,7 @@ export interface ChromeMockController {
   tabsCreateSpy: ReturnType<typeof vi.fn>;
   emitBroadcast: (event: BackgroundBroadcastEvent) => Promise<void>;
   emitStorageChange: (changes: Record<string, chrome.storage.StorageChange>) => Promise<void>;
-  setLastError: (message: string | undefined) => void;
+  setSendMessageError: (message: string | undefined) => void;
   setActiveTab: (tab: Partial<chrome.tabs.Tab> | undefined) => void;
 }
 
@@ -52,7 +52,7 @@ export function installChromeMock(
     (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void
   >();
 
-  let currentLastError: { message: string } | undefined;
+  let sendMessageError: string | undefined;
   let activeTab: Partial<chrome.tabs.Tab> | undefined = {
     id: 42,
     windowId: 7,
@@ -63,46 +63,24 @@ export function installChromeMock(
   const openOptionsPageSpy = vi.fn();
   const sidePanelOpenSpy = vi.fn().mockResolvedValue(undefined);
   const tabsCreateSpy = vi.fn().mockResolvedValue({ id: 99 });
-  const tabsSendMessageSpy = vi.fn(
-    (
-      _tabId: number,
-      _msg: unknown,
-      cb?: (resp: unknown) => void,
-    ) => {
-      if (cb) cb({ ok: true, found: true });
-      return undefined;
-    },
-  );
-  const tabsQuerySpy = vi.fn(
-    (
-      _queryInfo: chrome.tabs.QueryInfo,
-      cb?: (tabs: chrome.tabs.Tab[]) => void,
-    ) => {
-      const list = activeTab ? [activeTab as chrome.tabs.Tab] : [];
-      if (cb) cb(list);
-      return undefined;
-    },
+  const tabsSendMessageSpy = vi.fn(async (_tabId: number, _msg: unknown) => ({
+    ok: true,
+    found: true,
+  }));
+  const tabsQuerySpy = vi.fn(async (_queryInfo: chrome.tabs.QueryInfo) =>
+    activeTab ? [activeTab as chrome.tabs.Tab] : [],
   );
 
-  const sendMessage = vi.fn(
-    (msg: RuntimeMessage, callback?: (response: unknown) => void) => {
-      sentMessages.push(msg);
-      const resultOrPromise = handler(msg);
-      if (callback) {
-        Promise.resolve(resultOrPromise).then((res) => {
-          callback(res);
-        });
-        return undefined;
-      }
-      return Promise.resolve(resultOrPromise);
-    },
-  );
+  const sendMessage = vi.fn(async (msg: RuntimeMessage) => {
+    sentMessages.push(msg);
+    if (sendMessageError) {
+      throw new Error(sendMessageError);
+    }
+    return handler(msg);
+  });
 
   const mockChrome = {
     runtime: {
-      get lastError() {
-        return currentLastError;
-      },
       sendMessage,
       openOptionsPage: openOptionsPageSpy,
       getURL: (path: string) => `chrome-extension://test-id/${path}`,
@@ -144,8 +122,8 @@ export function installChromeMock(
     tabsQuerySpy,
     tabsSendMessageSpy,
     tabsCreateSpy,
-    setLastError: (message) => {
-      currentLastError = message ? { message } : undefined;
+    setSendMessageError: (message) => {
+      sendMessageError = message;
     },
     setActiveTab: (tab) => {
       activeTab = tab;

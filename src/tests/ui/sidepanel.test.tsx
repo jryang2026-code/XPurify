@@ -295,7 +295,6 @@ describe('SidePanelApp', () => {
     expect(ctrl.tabsSendMessageSpy).toHaveBeenCalledWith(
       42,
       { type: 'SCROLL_TO_TWEET', tweetId: '1880000002' },
-      expect.any(Function),
     );
 
     // Inline Fact-Check: sends full tweetText + expandedUrls + createdAt

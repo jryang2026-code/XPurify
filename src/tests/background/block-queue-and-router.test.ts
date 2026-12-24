@@ -612,6 +612,17 @@ describe('background/block-queue & router', () => {
       expect((await getSettings()).api.geminiApiKey).toBe('test-secret-byok-key-001');
     }
 
+    // Invalid IMPORT_CONFIG is rejected and never corrupts existing settings/key
+    const badImpRes = await handleRuntimeMessage(
+      { type: 'IMPORT_CONFIG', json: JSON.stringify({ app: 'xpurify', settings: { filter: { displayMode: 'invalid' } } }) },
+      optionsSender,
+    );
+    expect(badImpRes.ok).toBe(false);
+    if (!badImpRes.ok) {
+      expect(badImpRes.error).toContain('filter.displayMode');
+    }
+    expect((await getSettings()).api.geminiApiKey).toBe('test-secret-byok-key-001');
+
     // Stage -> Dismiss -> Remove lifecycle
     const stageRes = await handleRuntimeMessage(
       {
