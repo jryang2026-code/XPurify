@@ -8,6 +8,10 @@
   --xp-border: rgba(148, 163, 184, 0.14);
   --xp-border-strong: rgba(148, 163, 184, 0.24);
   --xp-accent: #1d9bf0;
+  --xp-focus-ring: #38bdf8;
+  --xp-focus-offset-color: #0b0f14;
+  --xp-focus-width: 2px;
+  --xp-focus-offset: 2px;
 }
 
 * {
@@ -49,6 +53,34 @@ body {
   background: rgba(148, 163, 184, 0.38);
 }
 
+/* Shared high-contrast two-color focus primitives (WCAG 2.2 C40 / G195) */
+@layer components {
+  .xp-focus-ring:focus-visible {
+    outline: var(--xp-focus-width) solid var(--xp-focus-ring);
+    outline-offset: var(--xp-focus-offset);
+    box-shadow: 0 0 0 2px var(--xp-focus-offset-color);
+  }
+
+  .xp-field {
+    border-radius: 0.5rem;
+    border: 1px solid rgba(51, 65, 85, 0.9);
+    background-color: var(--xp-bg);
+    color: #f1f5f9;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .xp-field::placeholder {
+    color: #64748b;
+  }
+
+  .xp-field:focus-visible {
+    border-color: var(--xp-focus-ring);
+    outline: var(--xp-focus-width) solid var(--xp-focus-ring);
+    outline-offset: var(--xp-focus-offset);
+    box-shadow: 0 0 0 2px var(--xp-focus-offset-color);
+  }
+}
+
 /* Custom dark range slider styling */
 input[type="range"].xp-slider {
   -webkit-appearance: none;
@@ -56,7 +88,12 @@ input[type="range"].xp-slider {
   height: 6px;
   border-radius: 9999px;
   background: rgba(148, 163, 184, 0.2);
-  outline: none;
+}
+
+input[type="range"].xp-slider:focus-visible {
+  outline: var(--xp-focus-width) solid var(--xp-focus-ring);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 2px var(--xp-focus-offset-color);
 }
 
 input[type="range"].xp-slider::-webkit-slider-thumb {
@@ -69,12 +106,30 @@ input[type="range"].xp-slider::-webkit-slider-thumb {
   border: 2px solid #0b0f14;
   box-shadow: 0 0 0 1px rgba(29, 155, 240, 0.5);
   cursor: pointer;
-  transition: transform 0.12s ease, background-color 0.12s ease;
+  transition: transform 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 input[type="range"].xp-slider::-webkit-slider-thumb:hover {
   transform: scale(1.1);
   background: #38bdf8;
+}
+
+input[type="range"].xp-slider:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.15);
+  background: var(--xp-focus-ring);
+  border-color: var(--xp-focus-offset-color);
+  box-shadow:
+    0 0 0 2px var(--xp-focus-offset-color),
+    0 0 0 4px var(--xp-focus-ring);
+}
+
+input[type="range"].xp-slider:focus-visible::-moz-range-thumb {
+  transform: scale(1.15);
+  background: var(--xp-focus-ring);
+  border-color: var(--xp-focus-offset-color);
+  box-shadow:
+    0 0 0 2px var(--xp-focus-offset-color),
+    0 0 0 4px var(--xp-focus-ring);
 }
 
 input[type="range"].xp-slider-emerald::-webkit-slider-thumb {
@@ -86,9 +141,41 @@ input[type="range"].xp-slider-emerald::-webkit-slider-thumb:hover {
   background: #34d399;
 }
 
+input[type="range"].xp-slider-emerald:focus-visible::-webkit-slider-thumb {
+  background: #34d399;
+  box-shadow:
+    0 0 0 2px var(--xp-focus-offset-color),
+    0 0 0 4px #34d399;
+}
+
 input[type="range"].xp-slider:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* Preserve visible system outlines in Forced Colors / Windows High Contrast mode */
+@media (forced-colors: active) {
+  .xp-focus-ring:focus-visible,
+  .xp-field:focus-visible,
+  input[type="range"].xp-slider:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+
+  input[type="range"].xp-slider {
+    border: 1px solid ButtonBorder;
+  }
+
+  input[type="range"].xp-slider:focus-visible {
+    outline-offset: 4px;
+  }
+
+  input[type="range"].xp-slider::-webkit-slider-thumb {
+    forced-color-adjust: auto;
+    border: 2px solid ButtonText;
+    background: Highlight;
+  }
 }
 
 /* Clean disclosure summary without duplicate browser triangle */

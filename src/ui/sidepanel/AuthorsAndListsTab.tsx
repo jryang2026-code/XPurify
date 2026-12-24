@@ -22,7 +22,7 @@ import type {
   ExtensionSettings,
   StageAuthorInput,
 } from '@shared/types';
-import { AuthorAvatar, EmptyState, SectionCard } from '@ui/shared/components';
+import { AuthorAvatar, EmptyState, FormInput, SectionCard } from '@ui/shared/components';
 import { formatClockTime, formatRelativeTime } from '@ui/shared/runtime';
 import type { MutationOutcome } from '@ui/shared/useDashboard';
 
@@ -351,13 +351,13 @@ export function AuthorsAndListsTab({
             tone="emerald"
           >
             <form onSubmit={(e) => void handleAddWhitelist(e)} className="flex gap-1.5">
-              <input
+              <FormInput
                 type="text"
                 value={whitelistInput}
                 data-testid="input-whitelist-handle"
                 onChange={(e) => setWhitelistInput(e.target.value)}
                 placeholder="输入 @handle，例如 alice_dev"
-                className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500/60 focus:outline-none"
+                className="min-w-0 flex-1 px-2.5 py-1.5 text-xs"
               />
               <button
                 type="submit"
@@ -403,12 +403,12 @@ export function AuthorsAndListsTab({
             icon={<EyeOff className="h-4 w-4 text-sky-400" />}
           >
             <form onSubmit={(e) => void handleAddLocalMute(e)} className="flex gap-1.5">
-              <input
+              <FormInput
                 type="text"
                 value={localMuteInput}
                 onChange={(e) => setLocalMuteInput(e.target.value)}
                 placeholder="输入 @handle 加入本地屏蔽"
-                className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0]/60 focus:outline-none"
+                className="min-w-0 flex-1 px-2.5 py-1.5 text-xs"
               />
               <button
                 type="submit"
@@ -453,12 +453,12 @@ export function AuthorsAndListsTab({
             icon={<Users className="h-4 w-4 text-amber-400" />}
           >
             <form onSubmit={(e) => void handleAddOverride(e)} className="flex gap-1.5">
-              <input
+              <FormInput
                 type="text"
                 value={overrideInput}
                 onChange={(e) => setOverrideInput(e.target.value)}
                 placeholder="输入已关注但需过滤的 @handle"
-                className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-500/60 focus:outline-none"
+                className="min-w-0 flex-1 px-2.5 py-1.5 text-xs"
               />
               <button
                 type="submit"

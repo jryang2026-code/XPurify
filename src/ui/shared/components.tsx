@@ -1,4 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useState,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -99,7 +106,7 @@ export function ToggleSwitch({
       data-testid={testId}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]/60 disabled:cursor-not-allowed disabled:opacity-45 ${trackCls} ${
+      className={`xp-focus-ring relative inline-flex shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 ${trackCls} ${
         checked ? activeBg : 'bg-slate-700/80'
       }`}
     >
@@ -108,6 +115,31 @@ export function ToggleSwitch({
       />
     </button>
   );
+}
+
+// ----------------------------------------------------------------------------
+// Shared Form Field Primitives (backed by .xp-field in src/ui/shared.css)
+// ----------------------------------------------------------------------------
+
+export function FormInput({
+  className = '',
+  ...props
+}: InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={`xp-field ${className}`.trim()} />;
+}
+
+export function FormSelect({
+  className = '',
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select {...props} className={`xp-field ${className}`.trim()} />;
+}
+
+export function FormTextarea({
+  className = '',
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea {...props} className={`xp-field ${className}`.trim()} />;
 }
 
 // ----------------------------------------------------------------------------

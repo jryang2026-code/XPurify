@@ -28,6 +28,8 @@
   --xp-purple-bg: rgba(168, 85, 247, 0.16);
   --xp-slate: #94a3b8;
   --xp-slate-bg: rgba(148, 163, 184, 0.14);
+  --xp-focus-ring: #38bdf8;
+  --xp-focus-offset-color: var(--xp-bg);
   --xp-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
 }
 
@@ -39,6 +41,8 @@
   --xp-border-strong: rgba(255, 255, 255, 0.18);
   --xp-text: #f7f9f9;
   --xp-text-muted: #8b98a5;
+  --xp-focus-ring: #38bdf8;
+  --xp-focus-offset-color: var(--xp-bg);
   --xp-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
@@ -64,6 +68,8 @@
   --xp-purple-bg: rgba(168, 85, 247, 0.12);
   --xp-slate: #475569;
   --xp-slate-bg: rgba(100, 116, 139, 0.12);
+  --xp-focus-ring: #0284c7;
+  --xp-focus-offset-color: var(--xp-bg-elevated);
   --xp-shadow: 0 4px 14px rgba(15, 20, 25, 0.1);
 }
 
@@ -338,6 +344,12 @@ article.xp-article-blurred {
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.xp-btn:focus-visible {
+  outline: 2px solid var(--xp-focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--xp-focus-offset-color);
 }
 
 .xp-btn:disabled {
@@ -617,6 +629,14 @@ div[role="article"].xp-cell-has-hover:hover .xp-builder-badge {
   background: var(--xp-accent-bg);
 }
 
+.xp-fc-citation-link:focus-visible {
+  border-color: var(--xp-accent);
+  background: var(--xp-accent-bg);
+  outline: 2px solid var(--xp-focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--xp-focus-offset-color);
+}
+
 .xp-fc-citation-title {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -659,6 +679,24 @@ div[role="article"].xp-cell-has-hover:hover .xp-builder-badge {
 .xp-fc-chip:hover {
   color: var(--xp-accent);
   border-color: var(--xp-accent);
+}
+
+.xp-fc-chip:focus-visible {
+  color: var(--xp-accent);
+  border-color: var(--xp-accent);
+  outline: 2px solid var(--xp-focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--xp-focus-offset-color);
+}
+
+@media (forced-colors: active) {
+  .xp-btn:focus-visible,
+  .xp-fc-citation-link:focus-visible,
+  .xp-fc-chip:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
 }
 
 /* Scroll-to-tweet highlight pulse */

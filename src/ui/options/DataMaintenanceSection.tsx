@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_SETTINGS } from '@shared/constants';
 import type { DeepPartial, ExtensionSettings } from '@shared/types';
-import { SectionCard } from '@ui/shared/components';
+import { FormTextarea, SectionCard } from '@ui/shared/components';
 import { sendRuntimeMessage } from '@ui/shared/runtime';
 
 interface DataMaintenanceSectionProps {
@@ -191,13 +191,13 @@ export function DataMaintenanceSection({
           </div>
 
           <div className="space-y-2">
-            <textarea
+            <FormTextarea
               rows={4}
               value={importText}
               data-testid="textarea-import-json"
               onChange={(e) => setImportText(e.target.value)}
               placeholder='或直接粘贴 JSON 配置内容，例如 {"app":"xpurify","settings":{...}}'
-              className="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] p-2.5 font-mono text-[11px] text-slate-200 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
+              className="w-full p-2.5 font-mono text-[11px] text-slate-200"
             />
             <div className="flex justify-end">
               <button

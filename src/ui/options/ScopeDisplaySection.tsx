@@ -14,7 +14,7 @@ import type {
   ExtensionSettings,
   HiddenDisplayMode,
 } from '@shared/types';
-import { SectionCard, ToggleSwitch } from '@ui/shared/components';
+import { FormInput, SectionCard, ToggleSwitch } from '@ui/shared/components';
 
 interface ScopeDisplaySectionProps {
   settings: ExtensionSettings;
@@ -60,12 +60,12 @@ function HandleListEditor({
       </div>
 
       <form onSubmit={handleSubmit} className="flex gap-1.5">
-        <input
+        <FormInput
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder={placeholder}
-          className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#11161D] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
+          className="min-w-0 flex-1 bg-[#11161D] px-2.5 py-1.5 text-xs"
         />
         <button
           type="submit"
