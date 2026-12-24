@@ -12,6 +12,7 @@ import {
   ShieldPlus,
   Sparkles,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { FACT_CHECK_VERDICT_LABELS_ZH } from '@shared/constants';
 import type {
@@ -53,7 +54,7 @@ interface HiddenFeedLogTabProps {
 
 type LogViewMode = 'hidden' | 'all';
 
-type LogFilterId =
+export type LogFilterId =
   | 'all'
   | 'ai_reply_bot'
   | 'implausible_tech'
@@ -61,7 +62,9 @@ type LogFilterId =
   | 'engagement_bait'
   | 'toxic_shill_slop'
   | 'clickbait_hype'
-  | 'custom';
+  | 'custom'
+  | 'promoted_ad'
+  | 'local_mute';
 
 const FILTER_CHIPS: ReadonlyArray<{ id: LogFilterId; label: string }> = [
   { id: 'all', label: '全部' },
@@ -72,6 +75,8 @@ const FILTER_CHIPS: ReadonlyArray<{ id: LogFilterId; label: string }> = [
   { id: 'toxic_shill_slop', label: '喊单水贴' },
   { id: 'clickbait_hype', label: '标题党' },
   { id: 'custom', label: '自定义规则' },
+  { id: 'promoted_ad', label: '推广广告' },
+  { id: 'local_mute', label: '本地屏蔽' },
 ];
 
 const SOURCE_LABELS: Record<TweetEvaluationResult['source'], string> = {
@@ -92,8 +97,14 @@ const VERDICT_TONES: Record<FactCheckResult['verdict'], string> = {
   unverifiable: 'border-slate-600/60 bg-slate-700/30 text-slate-300',
 };
 
-function matchesFilter(tweet: TweetEvaluationResult, filter: LogFilterId): boolean {
+export function matchesFilter(tweet: TweetEvaluationResult, filter: LogFilterId): boolean {
   if (filter === 'all') return true;
+  if (filter === 'promoted_ad') {
+    return tweet.source === 'promoted_ad';
+  }
+  if (filter === 'local_mute') {
+    return tweet.source === 'local_mute';
+  }
   if (filter === 'custom') {
     return (
       Boolean(tweet.primaryDimensionId?.startsWith('custom_')) ||
@@ -104,6 +115,34 @@ function matchesFilter(tweet: TweetEvaluationResult, filter: LogFilterId): boole
     tweet.primaryDimensionId === filter ||
     tweet.scores.some((s) => s.id === filter && s.triggered)
   );
+}
+
+export function matchesSearchQuery(tweet: TweetEvaluationResult, rawQuery: string): boolean {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return true;
+
+  const fields: string[] = [
+    tweet.authorDisplayName,
+    tweet.authorHandle,
+    tweet.authorHandle ? `@${tweet.authorHandle}` : '',
+    tweet.authorHandleLower,
+    tweet.tweetSnippet,
+    tweet.tweetText ?? '',
+    tweet.primaryReason ?? '',
+    tweet.primaryDimensionId ?? '',
+    SOURCE_LABELS[tweet.source] ?? '',
+    tweet.errorMessage ?? '',
+  ];
+
+  if (Array.isArray(tweet.scores)) {
+    for (const s of tweet.scores) {
+      if (s.triggered) {
+        fields.push(s.label, s.id);
+      }
+    }
+  }
+
+  return fields.some((field) => field.toLowerCase().includes(query));
 }
 
 interface GroundingChip {
@@ -183,17 +222,28 @@ export function HiddenFeedLogTab({
 }: HiddenFeedLogTabProps) {
   const [viewMode, setViewMode] = useState<LogViewMode>('hidden');
   const [activeFilter, setActiveFilter] = useState<LogFilterId>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [factChecks, setFactChecks] = useState<Record<string, FactCheckResult>>({});
   const [expandedFc, setExpandedFc] = useState<Record<string, boolean>>({});
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const sourceList = viewMode === 'hidden' ? hiddenTweets : allEvaluations;
+  const trimmedQuery = searchQuery.trim();
+  const hasActiveFilters = activeFilter !== 'all' || trimmedQuery.length > 0;
 
   const filtered = useMemo(
-    () => sourceList.filter((t) => matchesFilter(t, activeFilter)),
-    [sourceList, activeFilter],
+    () =>
+      sourceList.filter(
+        (t) => matchesFilter(t, activeFilter) && matchesSearchQuery(t, searchQuery),
+      ),
+    [sourceList, activeFilter, searchQuery],
   );
+
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setActiveFilter('all');
+  };
 
   const handleFactCheck = async (ev: TweetEvaluationResult, forceRefresh = false) => {
     setCheckingId(ev.tweetId);
@@ -271,7 +321,7 @@ export function HiddenFeedLogTab({
           data-testid="log-mode-hidden"
           aria-pressed={viewMode === 'hidden'}
           onClick={() => setViewMode('hidden')}
-          className={`xp-tabular cursor-pointer rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
+          className={`xp-tabular cursor-pointer rounded-lg px-2 py-1.5 text-[11px] font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]/60 ${
             viewMode === 'hidden'
               ? 'bg-[#1D9BF0]/20 text-sky-200 ring-1 ring-[#1D9BF0]/40'
               : 'text-slate-400 hover:text-slate-200'
@@ -284,7 +334,7 @@ export function HiddenFeedLogTab({
           data-testid="log-mode-all"
           aria-pressed={viewMode === 'all'}
           onClick={() => setViewMode('all')}
-          className={`xp-tabular cursor-pointer rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
+          className={`xp-tabular cursor-pointer rounded-lg px-2 py-1.5 text-[11px] font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]/60 ${
             viewMode === 'all'
               ? 'bg-[#1D9BF0]/20 text-sky-200 ring-1 ring-[#1D9BF0]/40'
               : 'text-slate-400 hover:text-slate-200'
@@ -292,6 +342,40 @@ export function HiddenFeedLogTab({
         >
           全部扫描记录 ({allEvaluations.length})
         </button>
+      </div>
+
+      {/* Keyword Search Input */}
+      <div className="relative">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500"
+        />
+        <input
+          type="search"
+          value={searchQuery}
+          data-testid="log-search-input"
+          aria-label="搜索净化日志"
+          placeholder="搜索作者、@handle、推文内容或拦截原因..."
+          onChange={(e) => setSearchQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && searchQuery) {
+              e.preventDefault();
+              setSearchQuery('');
+            }
+          }}
+          className="w-full rounded-xl border border-slate-800/90 bg-[#11161D] py-2 pr-8 pl-8 text-xs text-slate-100 placeholder-slate-500 transition focus:border-[#1D9BF0]/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]/40 [&::-webkit-search-cancel-button]:appearance-none"
+        />
+        {searchQuery ? (
+          <button
+            type="button"
+            data-testid="log-search-clear"
+            aria-label="清空搜索关键词"
+            onClick={() => setSearchQuery('')}
+            className="absolute top-1/2 right-2 inline-flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]/60"
+          >
+            <X aria-hidden="true" className="h-3 w-3" />
+          </button>
+        ) : null}
       </div>
 
       {/* Filter Chips */}
@@ -302,9 +386,10 @@ export function HiddenFeedLogTab({
             <button
               key={chip.id}
               type="button"
+              data-testid={`log-filter-${chip.id}`}
               aria-pressed={active}
               onClick={() => setActiveFilter(chip.id)}
-              className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+              className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]/60 ${
                 active
                   ? 'border-[#1D9BF0]/60 bg-[#1D9BF0]/18 text-sky-200'
                   : 'border-slate-800 bg-[#11161D] text-slate-400 hover:border-slate-700 hover:text-slate-200'
@@ -316,37 +401,94 @@ export function HiddenFeedLogTab({
         })}
       </div>
 
+      {/* Live Result Feedback & Quick Reset Bar */}
+      <div
+        className={
+          hasActiveFilters
+            ? 'flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-[#11161D]/70 px-2.5 py-1.5 text-[11px] text-slate-400'
+            : 'sr-only'
+        }
+      >
+        <span
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-testid="log-filter-summary"
+          className="xp-tabular"
+        >
+          {hasActiveFilters
+            ? `已匹配 ${filtered.length} / ${sourceList.length} 条记录`
+            : `共显示 ${filtered.length} 条记录`}
+        </span>
+        {hasActiveFilters ? (
+          <button
+            type="button"
+            data-testid="log-clear-filters"
+            aria-label="清空搜索与维度筛选"
+            onClick={handleClearFilters}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-sky-300 transition hover:bg-[#1D9BF0]/15 hover:text-sky-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]/60"
+          >
+            <X aria-hidden="true" className="h-3 w-3" />
+            <span>重置筛选</span>
+          </button>
+        ) : null}
+      </div>
+
       {/* Feed List */}
       {filtered.length === 0 ? (
-        <EmptyState
-          icon={<Filter className="h-5 w-5 text-slate-400" />}
-          title={
-            activeFilter !== 'all'
-              ? '该分类下暂无匹配记录'
-              : viewMode === 'hidden'
-                ? '暂无已净化推文记录'
-                : '暂无推文扫描记录'
-          }
-          description={
-            viewMode === 'hidden' && allEvaluations.length > 0
-              ? `近期已扫描 ${allEvaluations.length} 条推文并全部放行，可切换至“全部扫描记录”查看实时打分。`
-              : '浏览 X 首页或推文回复区时，XPurify 实时评估与净化的推文会记录于此。'
-          }
-          action={
-            viewMode === 'hidden' && allEvaluations.length > 0 ? (
+        sourceList.length > 0 && hasActiveFilters ? (
+          <EmptyState
+            icon={
+              trimmedQuery ? (
+                <Search aria-hidden="true" className="h-5 w-5 text-slate-400" />
+              ) : (
+                <Filter aria-hidden="true" className="h-5 w-5 text-slate-400" />
+              )
+            }
+            title={
+              trimmedQuery && activeFilter !== 'all'
+                ? '未找到同时匹配关键词与该维度的记录'
+                : trimmedQuery
+                  ? '未找到匹配的日志记录'
+                  : '该分类下暂无匹配记录'
+            }
+            description={`当前共 ${sourceList.length} 条记录，尝试调整关键词或切换筛选维度。`}
+            action={
               <button
                 type="button"
-                onClick={() => {
-                  setActiveFilter('all');
-                  setViewMode('all');
-                }}
-                className="cursor-pointer rounded-lg border border-[#1D9BF0]/40 bg-[#1D9BF0]/15 px-3 py-1.5 text-[11px] font-medium text-sky-200 hover:bg-[#1D9BF0]/25"
+                data-testid="log-empty-clear-filters"
+                onClick={handleClearFilters}
+                className="cursor-pointer rounded-lg border border-[#1D9BF0]/40 bg-[#1D9BF0]/15 px-3 py-1.5 text-[11px] font-medium text-sky-200 transition hover:bg-[#1D9BF0]/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]/60"
               >
-                查看全部 {allEvaluations.length} 条扫描记录
+                清空搜索与筛选
               </button>
-            ) : undefined
-          }
-        />
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={<Filter aria-hidden="true" className="h-5 w-5 text-slate-400" />}
+            title={viewMode === 'hidden' ? '暂无已净化推文记录' : '暂无推文扫描记录'}
+            description={
+              viewMode === 'hidden' && allEvaluations.length > 0
+                ? `近期已扫描 ${allEvaluations.length} 条推文并全部放行，可切换至“全部扫描记录”查看实时打分。`
+                : '浏览 X 首页或推文回复区时，XPurify 实时评估与净化的推文会记录于此。'
+            }
+            action={
+              viewMode === 'hidden' && allEvaluations.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleClearFilters();
+                    setViewMode('all');
+                  }}
+                  className="cursor-pointer rounded-lg border border-[#1D9BF0]/40 bg-[#1D9BF0]/15 px-3 py-1.5 text-[11px] font-medium text-sky-200 transition hover:bg-[#1D9BF0]/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]/60"
+                >
+                  查看全部 {allEvaluations.length} 条扫描记录
+                </button>
+              ) : undefined
+            }
+          />
+        )
       ) : (
         <div className="space-y-2.5">
           {filtered.map((ev) => {
