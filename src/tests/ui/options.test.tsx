@@ -436,4 +436,155 @@ describe('OptionsApp (v0.4 Calm Focus 3-Tab Studio)', () => {
     expect(settings.filter.mutedKeywords).toEqual(['/\\b(airdrop|presale)\\b/i']);
     expect(container.querySelectorAll('[data-testid="muted-keyword-chip"]')).toHaveLength(1);
   });
+
+  it('supports one-click Export JSON (redacting key by default) and Import JSON via paste and file upload with clear feedback', async () => {
+    const { exportSettingsJson, importSettingsJson } = await import('@shared/storage');
+    let settings = createMockSettings({
+      api: { geminiApiKey: 'local-secret-api-key-999' },
+      filter: {
+        whitelistHandles: ['alice_dev'],
+        localMuteHandles: ['spam_bot'],
+      },
+    });
+
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    const createObjectURLSpy = vi.fn(() => 'blob:mock-config');
+    const revokeObjectURLSpy = vi.fn();
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    URL.createObjectURL = createObjectURLSpy;
+    URL.revokeObjectURL = revokeObjectURLSpy;
+
+    const ctrl = installChromeMock((msg) => {
+      if (msg.type === 'GET_SETTINGS') {
+        return { ok: true, settings };
+      }
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot: createMockSnapshot({ settings }) };
+      }
+      if (msg.type === 'EXPORT_CONFIG') {
+        return { ok: true, json: exportSettingsJson(settings, Boolean(msg.includeApiKey)) };
+      }
+      if (msg.type === 'IMPORT_CONFIG') {
+        try {
+          settings = importSettingsJson(msg.json, settings);
+          return { ok: true, settings };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    try {
+      harness = await renderUi(<OptionsApp />);
+      const { container } = harness;
+
+      // Switch to 名单与数据 tab
+      await clickEl(container.querySelector('[data-testid="options-nav-lists_data"]'));
+      expect(container.querySelector('[data-testid="export-config-summary"]')?.textContent).toContain(
+        '白名单：1',
+      );
+      expect(container.querySelector('[data-testid="export-config-summary"]')?.textContent).toContain(
+        '本地屏蔽：1',
+      );
+
+      // 1. One-click Export JSON (API key excluded by default)
+      await clickEl(container.querySelector('[data-testid="btn-export-config"]'));
+      expect(
+        ctrl.sentMessages.some((m) => m.type === 'EXPORT_CONFIG' && m.includeApiKey === false),
+      ).toBe(true);
+      expect(createObjectURLSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1);
+      expect(
+        container.querySelector('[data-testid="config-export-feedback"]')?.textContent,
+      ).toContain('已自动剔除 API Key');
+
+      // 2. Import invalid JSON -> actionable inline + toast error, local state intact
+      await setInputValue(
+        container.querySelector('[data-testid="textarea-import-json"]') as HTMLTextAreaElement,
+        JSON.stringify({ app: 'xpurify', settings: { filter: { intensityPreset: 'invalid_preset' } } }),
+      );
+      await clickEl(container.querySelector('[data-testid="btn-import-json"]'));
+      expect(
+        container.querySelector('[data-testid="config-import-feedback"]')?.textContent,
+      ).toContain('filter.intensityPreset');
+      expect(settings.api.geminiApiKey).toBe('local-secret-api-key-999');
+
+      // 3. Import valid partial config via textarea -> updates UI summary & preserves local API key
+      const validBackup = JSON.stringify({
+        app: 'xpurify',
+        schemaVersion: 5,
+        settings: {
+          filter: {
+            intensityPreset: 'strict',
+            whitelistHandles: ['@alice_dev', '@bob_builder'],
+            localMuteHandles: ['@spam_bot', '@reply_bot'],
+            customRules: [
+              {
+                name: '币圈喊单',
+                instruction: '判断是否在推广山寨币或合约带单',
+                threshold: 0.78,
+                action: 'stage_block',
+              },
+            ],
+          },
+        },
+      });
+      await setInputValue(
+        container.querySelector('[data-testid="textarea-import-json"]') as HTMLTextAreaElement,
+        validBackup,
+      );
+      await clickEl(container.querySelector('[data-testid="btn-import-json"]'));
+      expect(
+        container.querySelector('[data-testid="config-import-feedback"]')?.textContent,
+      ).toContain('配置导入成功并已立即生效');
+      expect(container.querySelector('[data-testid="export-config-summary"]')?.textContent).toContain(
+        '自定义规则：1',
+      );
+      expect(container.querySelector('[data-testid="export-config-summary"]')?.textContent).toContain(
+        '白名单：2',
+      );
+      expect(settings.api.geminiApiKey).toBe('local-secret-api-key-999');
+      expect(settings.filter.intensityPreset).toBe('strict');
+
+      // 4. Import valid config via file input upload
+      const fileInput = container.querySelector(
+        '[data-testid="input-import-file"]',
+      ) as HTMLInputElement;
+      const mockFile = {
+        name: 'xpurify-backup.json',
+        size: 128,
+        text: async () =>
+          JSON.stringify({
+            app: 'xpurify',
+            settings: {
+              filter: {
+                intensityPreset: 'gentle',
+                whitelistHandles: ['@carol_dev'],
+              },
+            },
+          }),
+      } as unknown as File;
+      Object.defineProperty(fileInput, 'files', {
+        configurable: true,
+        value: [mockFile],
+      });
+      const { act } = await import('react');
+      await act(async () => {
+        fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(settings.filter.intensityPreset).toBe('gentle');
+      expect(settings.filter.whitelistHandles).toEqual(['carol_dev']);
+      expect(settings.api.geminiApiKey).toBe('local-secret-api-key-999');
+    } finally {
+      anchorClickSpy.mockRestore();
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+    }
+  });
 });
