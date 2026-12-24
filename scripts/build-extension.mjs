@@ -82,7 +82,7 @@ function flattenUiHtmlFiles() {
   rmSync(resolve(DIST, 'src'), { recursive: true, force: true });
 }
 
-async function bundleScript({ entryPoint, outfile, format }) {
+async function bundleScript({ entryPoint, outfile, format, isDebug }) {
   await esbuild.build({
     entryPoints: [entryPoint],
     outfile,
@@ -92,11 +92,12 @@ async function bundleScript({ entryPoint, outfile, format }) {
     platform: 'browser',
     target: ['chrome120'],
     charset: 'utf8',
-    minify: false,
+    minify: !isDebug,
+    sourcemap: isDebug,
     legalComments: 'none',
     plugins: [aliasPlugin()],
     define: {
-      'process.env.NODE_ENV': '"production"',
+      'process.env.NODE_ENV': JSON.stringify(isDebug ? 'development' : 'production'),
     },
   });
 }
@@ -152,6 +153,9 @@ function verifyArtifacts() {
 }
 
 async function main() {
+  const isDebug = process.argv.includes('--debug') || process.env.XP_DEBUG === '1';
+
+  console.log(`[XPurify Build] Mode: ${isDebug ? 'debug (unminified + sourcemaps)' : 'production (minified)'}`);
   console.log('[XPurify Build] Cleaning dist/...');
   rmSync(DIST, { recursive: true, force: true });
   mkdirSync(DIST, { recursive: true });
@@ -172,16 +176,19 @@ async function main() {
       entryPoint: resolve(ROOT, 'src', 'content', 'main-hook.ts'),
       outfile: resolve(DIST, 'content-main.js'),
       format: 'iife',
+      isDebug,
     }),
     bundleScript({
       entryPoint: resolve(ROOT, 'src', 'content', 'isolated.ts'),
       outfile: resolve(DIST, 'content-isolated.js'),
       format: 'iife',
+      isDebug,
     }),
     bundleScript({
       entryPoint: resolve(ROOT, 'src', 'background', 'index.ts'),
       outfile: resolve(DIST, 'background.js'),
       format: 'esm',
+      isDebug,
     }),
   ]);
 
