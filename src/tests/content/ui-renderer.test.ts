@@ -748,4 +748,29 @@ describe('dom-extractor route detection & fallback extraction', () => {
     const opReply = extractTweetFromDom(cell, 'replies', '999999', Date.now(), focal!.authorHandle);
     expect(opReply?.isThreadOp).toBe(true);
   });
+
+  it('rejects substring-spoofed img src and non-CDN video poster URLs in extractTweetFromDom', () => {
+    document.body.innerHTML = `
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>SecTest</span><span>@SecTest</span></div>
+          <a href="/SecTest/status/909090"><time datetime="2026-12-14T11:00:00Z">1m</time></a>
+          <div data-testid="tweetText">Media allowlist DOM test</div>
+          <img src="https://example.com/?pbs.twimg.com/media/spoof.jpg" alt="spoof" />
+          <img src="http://pbs.twimg.com/media/http_only.jpg" alt="http" />
+          <img src="https://pbs.twimg.com/media/legit.png" alt="legit" />
+          <video poster="https://x.com/i/api/secret"></video>
+          <video poster="http://127.0.0.1:8080/healthz"></video>
+          <video poster="https://video.twimg.com/ext_tw_video_thumb/42/poster.jpg"></video>
+        </article>
+      </div>
+    `;
+
+    const article = document.querySelector('article[data-testid="tweet"]')!;
+    const extracted = extractTweetFromDom(article, 'for_you');
+    expect(extracted?.media.map((m) => m.url)).toEqual([
+      'https://pbs.twimg.com/media/legit.png',
+      'https://video.twimg.com/ext_tw_video_thumb/42/poster.jpg',
+    ]);
+  });
 });
