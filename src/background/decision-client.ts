@@ -1,4 +1,5 @@
 import { GEMINI_API_CONFIG } from '@shared/constants';
+import { isAllowedTweetMediaUrl } from '@shared/media-url';
 import type {
   DecisionAnswer,
   DecisionAnswerChoice,
@@ -163,22 +164,34 @@ export class DecisionApiError extends Error {
   }
 }
 
+const SUPPORTED_IMAGE_MIME_TYPES: ReadonlySet<SupportedImageMimeType> = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/bmp',
+  'image/gif',
+  'image/heic',
+  'image/heif',
+  'image/tiff',
+]);
+
+function parseSupportedImageMimeType(
+  contentType: string | null | undefined,
+): SupportedImageMimeType | null {
+  const normalized = contentType?.split(';')[0]?.trim().toLowerCase();
+  if (normalized && SUPPORTED_IMAGE_MIME_TYPES.has(normalized as SupportedImageMimeType)) {
+    return normalized as SupportedImageMimeType;
+  }
+  return null;
+}
+
 export function inferImageMimeType(
   url: string,
   explicitMimeType?: string,
 ): SupportedImageMimeType {
-  const normalizedExplicit = explicitMimeType?.split(';')[0]?.trim().toLowerCase();
-  if (
-    normalizedExplicit === 'image/jpeg' ||
-    normalizedExplicit === 'image/png' ||
-    normalizedExplicit === 'image/webp' ||
-    normalizedExplicit === 'image/bmp' ||
-    normalizedExplicit === 'image/gif' ||
-    normalizedExplicit === 'image/heic' ||
-    normalizedExplicit === 'image/heif' ||
-    normalizedExplicit === 'image/tiff'
-  ) {
-    return normalizedExplicit;
+  const parsedExplicit = parseSupportedImageMimeType(explicitMimeType);
+  if (parsedExplicit) {
+    return parsedExplicit;
   }
 
   try {
@@ -237,15 +250,29 @@ export async function fetchImageAsInlineBase64(
   timeoutMs = 8000,
   fetchImpl?: typeof fetch,
 ): Promise<{ data: string; mimeType: SupportedImageMimeType } | null> {
+  if (!isAllowedTweetMediaUrl(url)) {
+    return null;
+  }
+
   const doFetch = resolveFetch(fetchImpl);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await doFetch(url, {
       method: 'GET',
+      credentials: 'omit',
+      redirect: 'error',
       signal: controller.signal,
     });
-    if (!response.ok) return null;
+    if (!response.ok || response.redirected) return null;
+    if (response.url && !isAllowedTweetMediaUrl(response.url)) {
+      return null;
+    }
+
+    const mimeType = parseSupportedImageMimeType(response.headers.get('content-type'));
+    if (!mimeType) {
+      return null;
+    }
 
     const contentLengthHeader = response.headers.get('content-length');
     if (contentLengthHeader) {
@@ -260,8 +287,6 @@ export async function fetchImageAsInlineBase64(
       return null;
     }
 
-    const headerMime = response.headers.get('content-type') ?? undefined;
-    const mimeType = inferImageMimeType(url, headerMime);
     const data = arrayBufferToBase64(buffer);
     return { data, mimeType };
   } catch {
