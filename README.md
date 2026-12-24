@@ -66,7 +66,24 @@ npm install
 npm run build      # 生成可直接加载的 MV3 产物到 dist/
 ```
 
-其他常用命令：`npm run typecheck`（TS 严格检查）、`npm test`（Vitest 全套单测）。
+其他常用命令：`npm run check:version`（校验 `package.json`、`package-lock.json` 与 `public/manifest.json` 版本一致）、`npm run typecheck`（TS 严格检查）、`npm test`（Vitest 全套单测）。
+
+**发布与校验流程（Maintainer / Release）**：
+
+1. 同步更新 `package.json`、`package-lock.json` 与 `public/manifest.json` 到同一 SemVer 版本（例如 `0.4.3`）。
+2. 本地执行发布前校验：
+   ```bash
+   npm run check:version -- v0.4.3
+   npm run typecheck
+   npm test
+   npm run build
+   ```
+3. 合并到 `main` 后推送对应标签 `git tag v0.4.3 && git push origin v0.4.3`（或在 GitHub Actions 手动触发 **Release** 工作流并填写 `tag`）。工作流会自动校验版本与标签一致性、构建打包 `XPurify-v0.4.3-chrome.zip` 与 `XPurify-v0.4.3-chrome.zip.sha256`、生成 Sigstore Build Provenance 证明并发布 GitHub Release（不会覆盖已发布的 Release）。
+4. 下载产物后可用以下方式校验完整性与来源：
+   ```bash
+   sha256sum -c XPurify-v0.4.3-chrome.zip.sha256
+   gh attestation verify XPurify-v0.4.3-chrome.zip --repo jryang2026-code/XPurify
+   ```
 
 - **MAIN World Hook (`src/content/main-hook.ts`)**：无侵入拦截 X GraphQL（兼容 Nov 2026 模块化 User Schema、复数转推解包与 Snowflake 时间戳），通过会话 nonce 桥接至隔离脚本。
 - **ISOLATED Purifier (`src/content/`)**：虚拟列表安全 DOM 追踪与 34px 折叠渲染（零 `display: none`、零 `.innerHTML`），并在需要时通过可见 DOM 菜单签名执行原生操作。
