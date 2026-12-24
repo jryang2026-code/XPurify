@@ -1127,4 +1127,91 @@ describe('main-hook network interception & buffering', () => {
       XMLHttpRequest.prototype.send = origXhrSend;
     }
   });
+
+  it('drops non-allowlisted media_url_https and media_url values during GraphQL extraction', () => {
+    const payload = {
+      data: {
+        home: {
+          home_timeline_urt: {
+            instructions: [
+              {
+                type: 'TimelineAddEntries',
+                entries: [
+                  {
+                    entryId: 'tweet-777001',
+                    content: {
+                      entryType: 'TimelineTimelineItem',
+                      itemContent: {
+                        tweet_results: {
+                          result: {
+                            __typename: 'Tweet',
+                            rest_id: '777001',
+                            core: {
+                              user_results: {
+                                result: {
+                                  rest_id: '7001',
+                                  core: { screen_name: 'tester', name: 'Tester' },
+                                },
+                              },
+                            },
+                            legacy: {
+                              full_text: 'Testing media allowlist',
+                              created_at: 'Mon Dec 14 11:00:00 +0000 2026',
+                              extended_entities: {
+                                media: [
+                                  {
+                                    id_str: 'bad1',
+                                    type: 'photo',
+                                    media_url_https: 'http://127.0.0.1:8080/healthz',
+                                  },
+                                  {
+                                    id_str: 'bad2',
+                                    type: 'photo',
+                                    media_url_https: 'https://x.com/i/api/graphql/secret',
+                                  },
+                                  {
+                                    id_str: 'bad3',
+                                    type: 'photo',
+                                    media_url_https:
+                                      'https://example.com/?pbs.twimg.com/media/spoof.jpg',
+                                  },
+                                  {
+                                    id_str: 'bad4',
+                                    type: 'photo',
+                                    media_url: 'http://pbs.twimg.com/media/insecure.jpg',
+                                  },
+                                  {
+                                    id_str: 'good1',
+                                    type: 'photo',
+                                    media_url_https: 'https://pbs.twimg.com/media/valid.png',
+                                  },
+                                  {
+                                    id_str: 'good2',
+                                    type: 'video',
+                                    media_url_https:
+                                      'https://video.twimg.com/ext_tw_video_thumb/1/poster.jpg',
+                                  },
+                                ],
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const parsed = parseGraphQLResponse('HomeTimeline', payload, FIXED_NOW_MS);
+    expect(parsed.tweets).toHaveLength(1);
+    expect(parsed.tweets[0]?.media.map((m) => m.url)).toEqual([
+      'https://pbs.twimg.com/media/valid.png',
+      'https://video.twimg.com/ext_tw_video_thumb/1/poster.jpg',
+    ]);
+  });
 });

@@ -69,6 +69,9 @@
 
 /* ----------------------------------------------------------------------------
    Inner article visual collapse states (NEVER applied to cellInnerDiv / div[role="article"] / li)
+   NOTE: ui-renderer.ts pairs these classes with `article.inert = true` so hidden
+   articles are excluded from keyboard Tab order and assistive technology trees
+   without using `display: none`.
    ---------------------------------------------------------------------------- */
 
 article.xp-article-collapsed,

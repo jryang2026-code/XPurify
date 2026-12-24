@@ -44,6 +44,7 @@ const MAX_DECISIONS_CACHE = 2000;
 const BATCH_DEBOUNCE_MS = 150;
 const MAX_HOME_BATCH_SIZE = 5;
 const MAX_REPLY_BATCH_SIZE = 8;
+const MAX_CONCURRENT_EVAL_BATCHES = 4;
 const ACTION_ERROR_TIMEOUT_MS = 5000;
 
 interface AuthorStateSnapshot {
@@ -542,19 +543,43 @@ export class XPurifyContentController {
       batches.push(others.slice(i, i + homeChunkSize));
     }
 
+    if (batches.length === 0) return;
+
+    // Mark all queued batch tweet IDs as in-flight before dispatching any IPC message
+    // so overlapping scrolls cannot re-enqueue or duplicate batches waiting in the pool.
     for (const batch of batches) {
       for (const t of batch) this.inFlightIds.add(t.tweetId);
+    }
 
-      const resp = await sendRuntimeMessage({
-        type: 'EVALUATE_TWEETS',
-        tweets: batch,
-        priority: 'viewport',
-      });
+    let nextBatchIndex = 0;
+    const workerCount = Math.min(MAX_CONCURRENT_EVAL_BATCHES, batches.length);
 
-      for (const t of batch) this.inFlightIds.delete(t.tweetId);
+    const runWorker = async (): Promise<void> => {
+      while (nextBatchIndex < batches.length) {
+        const batch = batches[nextBatchIndex++];
+        if (!batch) continue;
 
-      if (resp.ok && resp.results) {
-        this.applyEvaluationResults(Object.values(resp.results));
+        try {
+          const resp = await sendRuntimeMessage({
+            type: 'EVALUATE_TWEETS',
+            tweets: batch,
+            priority: 'viewport',
+          });
+
+          if (resp.ok && resp.results) {
+            this.applyEvaluationResults(Object.values(resp.results));
+          }
+        } finally {
+          for (const t of batch) this.inFlightIds.delete(t.tweetId);
+        }
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    } finally {
+      for (const batch of batches) {
+        for (const t of batch) this.inFlightIds.delete(t.tweetId);
       }
     }
   }
