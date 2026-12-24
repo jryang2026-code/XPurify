@@ -500,4 +500,119 @@ describe('background/scoring-engine', () => {
       }),
     ).toBeNull();
   });
+
+  it('short-circuits mutedKeywords (plain & /regex/i) at $0 cost even without Gemini API key, respecting whitelist & protected relations', async () => {
+    const now = 3_000_000;
+    const settings = mergeSettingsPatch(DEFAULT_SETTINGS, {
+      api: { geminiApiKey: '' }, // No Gemini API key configured!
+      filter: {
+        whitelistHandles: ['trusted_dev'],
+        mutedKeywords: [
+          '/[broken_regex/', // Invalid regex must be ignored gracefully
+          '#giveaway',
+          '免费领资料',
+          '/\\b(airdrop|presale)\\b/i',
+        ],
+      },
+    });
+
+    const caller = vi.fn(async () => {
+      throw new Error('Gemini API must NOT be called for local keyword short-circuit!');
+    });
+
+    // 1. Plain keyword match (case-insensitive)
+    const tPlain = makeTweet('kw_1', {
+      text: 'Comment now to enter our #GIVEAWAY!',
+    });
+    // 2. Regex match (/pattern/i)
+    const tRegex = makeTweet('kw_2', {
+      text: 'Massive token AIRDROP claim link in bio!',
+    });
+    // 3. Whitelisted author containing muted keyword -> PROTECTED (whitelist wins)
+    const tWhitelist = makeTweet('kw_white', {
+      text: 'Warning: watch out for fake #giveaway and airdrop scams',
+      author: {
+        ...makeTweet('kw_white').author,
+        handle: 'trusted_dev',
+        handleLower: 'trusted_dev',
+      },
+    });
+    // 4. Protected following author containing muted keyword -> PROTECTED (following wins)
+    const tFollowing = makeTweet('kw_follow', {
+      text: 'Here is our official presale postmortem',
+      author: {
+        ...makeTweet('kw_follow').author,
+        handle: 'friend_eng',
+        handleLower: 'friend_eng',
+        viewerFollowing: true,
+      },
+    });
+    // 5. Thread OP reply containing muted keyword -> PROTECTED
+    const tThreadOp = makeTweet('kw_op', {
+      context: 'replies',
+      isReply: true,
+      isThreadOp: true,
+      text: 'Clarification: we are NOT doing an airdrop',
+    });
+    // 6. Non-matching tweet without API key -> falls back cleanly to error_fallback
+    const tUnmatched = makeTweet('kw_none', {
+      text: 'Just published a Rust allocator benchmark',
+    });
+
+    // Also verify mutedKeyword overrides a stale cached 'keep' result
+    const overrideRes = evaluateShortCircuit({
+      tweet: tPlain,
+      settings,
+      cached: {
+        tweetId: 'kw_1',
+        authorHandle: tPlain.author.handle,
+        authorHandleLower: tPlain.author.handleLower,
+        authorDisplayName: tPlain.author.displayName,
+        tweetSnippet: tPlain.text,
+        context: 'for_you',
+        action: 'keep',
+        source: 'gemini_decision',
+        scores: [],
+        evaluatedAt: now - 1000,
+      },
+      nowMs: now,
+    });
+    expect(overrideRes?.action).toBe('collapse');
+    expect(overrideRes?.source).toBe('local_mute');
+    expect(overrideRes?.primaryReason).toBe('本地关键词：#giveaway');
+
+    const summary = await evaluateTweetsPipeline(
+      [tPlain, tRegex, tWhitelist, tFollowing, tThreadOp, tUnmatched],
+      settings,
+      { decisionCaller: caller, nowMs: now },
+    );
+
+    expect(caller).not.toHaveBeenCalled();
+
+    expect(summary.results.kw_1?.action).toBe('collapse');
+    expect(summary.results.kw_1?.source).toBe('local_mute');
+    expect(summary.results.kw_1?.primaryReason).toBe('本地关键词：#giveaway');
+
+    expect(summary.results.kw_2?.action).toBe('collapse');
+    expect(summary.results.kw_2?.source).toBe('local_mute');
+    expect(summary.results.kw_2?.primaryReason).toBe('本地正则：/\\b(airdrop|presale)\\b/i');
+
+    expect(summary.results.kw_white?.action).toBe('keep');
+    expect(summary.results.kw_white?.source).toBe('whitelist');
+
+    expect(summary.results.kw_follow?.action).toBe('keep');
+    expect(summary.results.kw_follow?.source).toBe('protected_relation');
+
+    expect(summary.results.kw_op?.action).toBe('keep');
+    expect(summary.results.kw_op?.source).toBe('protected_relation');
+
+    expect(summary.results.kw_none?.action).toBe('keep');
+    expect(summary.results.kw_none?.source).toBe('error_fallback');
+
+    const usage = await getDailyUsage();
+    expect(usage.stage1Calls).toBe(0);
+    expect(usage.localMuteHits).toBe(2);
+    expect(usage.hiddenTweets).toBe(2);
+    expect(usage.estimatedCostUsd).toBe(0);
+  });
 });

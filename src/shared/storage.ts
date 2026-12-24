@@ -11,6 +11,7 @@ import {
   XP_STORAGE_KEYS,
   createDefaultDimensions,
 } from './constants';
+import { normalizeMutedKeywordList } from './keyword-matcher';
 import type {
   ApiTierMode,
   BatchExecutionState,
@@ -429,6 +430,7 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
       whitelistHandles: normalizeHandleList(rawFilter.whitelistHandles),
       unprotectedFollowingHandles: normalizeHandleList(rawFilter.unprotectedFollowingHandles),
       localMuteHandles: normalizeHandleList(rawFilter.localMuteHandles),
+      mutedKeywords: normalizeMutedKeywordList(rawFilter.mutedKeywords),
     },
     safety: {
       defaultQueueAction: asEnum(

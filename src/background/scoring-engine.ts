@@ -12,6 +12,10 @@ import {
   recordAuthorFlag,
   upsertStagingQueueItem,
 } from '@shared/db';
+import {
+  formatMutedKeywordReason,
+  matchMutedKeyword,
+} from '@shared/keyword-matcher';
 import { normalizeHandle } from '@shared/storage';
 import type {
   AuthorReputation,
@@ -204,6 +208,19 @@ export function evaluateShortCircuit(params: {
       action: 'collapse',
       source: 'local_mute',
       primaryReason: inLocalMuteList ? '本地静音作者' : '高频累犯自动屏蔽',
+      primaryProbability: 0.99,
+      userExpanded: cached?.userExpanded,
+    };
+  }
+
+  // 4b. Local Muted Keywords & Regex ($0 API cost, runs even without Gemini API key)
+  const matchedKeyword = matchMutedKeyword(tweet, settings.filter.mutedKeywords);
+  if (matchedKeyword) {
+    return {
+      ...baseFields,
+      action: 'collapse',
+      source: 'local_mute',
+      primaryReason: formatMutedKeywordReason(matchedKeyword),
       primaryProbability: 0.99,
       userExpanded: cached?.userExpanded,
     };

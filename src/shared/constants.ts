@@ -390,6 +390,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
     whitelistHandles: [],
     unprotectedFollowingHandles: [],
     localMuteHandles: [],
+    mutedKeywords: [],
   },
   safety: {
     defaultQueueAction: 'block',

@@ -4,6 +4,7 @@ import {
   DEFAULT_SETTINGS,
   GEMINI_API_CONFIG,
   INTENSITY_PRESET_CONFIGS,
+  MAX_MUTED_KEYWORD_LENGTH,
   SETTINGS_SCHEMA_VERSION,
   XP_STORAGE_KEYS,
   addHandleToList,
@@ -12,6 +13,7 @@ import {
   clearAllData,
   detectIntensityPreset,
   exportSettingsJson,
+  formatMutedKeywordReason,
   getActionWindowCounts,
   getAuthorReputation,
   getBatchExecutionState,
@@ -31,7 +33,9 @@ import {
   isCircuitBreakerActive,
   listRecentAuditEntries,
   listStagingQueue,
+  matchMutedKeyword,
   normalizeHandle,
+  normalizeMutedKeywordList,
   onSettingsChanged,
   pruneAuditLog,
   pruneExpiredDecisions,
@@ -52,6 +56,7 @@ import {
   updateSettings,
   updateStagingQueueStatus,
   upsertStagingQueueItem,
+  validateMutedKeyword,
 } from '@shared/index';
 import type {
   DecisionModelId,
@@ -951,3 +956,105 @@ describe('shared/db', () => {
     expect(week[6]?.stage1Calls).toBe(2);
   });
 });
+
+// ----------------------------------------------------------------------------
+// Local Keyword & Regex Mute Tests
+// ----------------------------------------------------------------------------
+
+describe('shared/keyword-matcher', () => {
+  it('normalizes and deduplicates mutedKeywords in sanitizeSettings while staying compatible with legacy settings', () => {
+    // Legacy stored settings without mutedKeywords default safely to []
+    const legacySanitized = sanitizeSettings({
+      schemaVersion: 4,
+      filter: { whitelistHandles: ['alice'] },
+    });
+    expect(legacySanitized.filter.mutedKeywords).toEqual([]);
+
+    const overlyLong = 'a'.repeat(MAX_MUTED_KEYWORD_LENGTH + 1);
+    const normalized = normalizeMutedKeywordList([
+      '  #Giveaway  ',
+      '#giveaway',
+      'FREE AIRDROP',
+      'free airdrop',
+      '/\\b(airdrop|presale)\\b/i',
+      '/\\b(airdrop|presale)\\b/i',
+      '   ',
+      overlyLong,
+      42,
+    ]);
+    expect(normalized).toEqual([
+      '#Giveaway',
+      'FREE AIRDROP',
+      '/\\b(airdrop|presale)\\b/i',
+    ]);
+
+    const sanitized = sanitizeSettings({
+      filter: {
+        mutedKeywords: ['  Crypto  ', 'crypto', '/BREAKING/i', '/BREAKING/i', ''],
+      },
+    });
+    expect(sanitized.filter.mutedKeywords).toEqual(['Crypto', '/BREAKING/i']);
+  });
+
+  it('validates plain keywords and /regex/ patterns and rejects invalid/unsafe regexes', () => {
+    expect(validateMutedKeyword('免费领资料').ok).toBe(true);
+    expect(validateMutedKeyword('/\\bairdrop\\b/i')).toMatchObject({
+      ok: true,
+      isRegex: true,
+      normalized: '/\\bairdrop\\b/i',
+    });
+    expect(validateMutedKeyword('/ExactCase/')).toMatchObject({
+      ok: true,
+      isRegex: true,
+    });
+
+    // Empty, invalid syntax, unsupported flags, nested quantifier, overly long
+    expect(validateMutedKeyword('   ').ok).toBe(false);
+    expect(validateMutedKeyword('//').ok).toBe(false);
+    expect(validateMutedKeyword('//i').ok).toBe(false);
+    expect(validateMutedKeyword('/[unclosed/i').ok).toBe(false);
+    expect(validateMutedKeyword('/spam/g').ok).toBe(false);
+    expect(validateMutedKeyword('/(a+)+/i').ok).toBe(false);
+    expect(validateMutedKeyword('x'.repeat(MAX_MUTED_KEYWORD_LENGTH + 5)).ok).toBe(false);
+  });
+
+  it('matches plain case-insensitive keywords, hashtags, and regexes while gracefully ignoring invalid regexes', () => {
+    const patterns = [
+      '/[invalid_regex/',
+      '//i',
+      '/(a+)+/',
+      '免费领资料',
+      '#giveaway',
+      '/ExactToken/',
+      '/\\b(airdrop|presale)\\b/i',
+    ];
+
+    // Plain case-insensitive match (with invalid regexes ahead of it)
+    expect(
+      matchMutedKeyword({ text: '点赞评论 免费领资料 立即领取', hashtags: [] }, patterns),
+    ).toBe('免费领资料');
+
+    // Hashtag match (even if only present in tweet.hashtags)
+    expect(
+      matchMutedKeyword({ text: 'Check this out!', hashtags: ['Giveaway'] }, patterns),
+    ).toBe('#giveaway');
+
+    // Case-sensitive /pattern/
+    expect(
+      matchMutedKeyword({ text: 'Claim exacttoken now', hashtags: [] }, patterns),
+    ).toBeNull();
+    expect(
+      matchMutedKeyword({ text: 'Claim ExactToken now', hashtags: [] }, patterns),
+    ).toBe('/ExactToken/');
+
+    // Case-insensitive /pattern/i
+    expect(
+      matchMutedKeyword({ text: 'Huge PRESALE live right now!', hashtags: [] }, patterns),
+    ).toBe('/\\b(airdrop|presale)\\b/i');
+
+    // User-facing reason formatting
+    expect(formatMutedKeywordReason('#giveaway')).toBe('本地关键词：#giveaway');
+    expect(formatMutedKeywordReason('/\\bairdrop\\b/i')).toBe('本地正则：/\\bairdrop\\b/i');
+  });
+});
+

@@ -369,4 +369,71 @@ describe('OptionsApp (v0.4 Calm Focus 3-Tab Studio)', () => {
         ?.textContent,
     ).toContain('自定义阈值');
   });
+
+  it('supports $0 local mutedKeywords & /regex/ CRUD with inline validation feedback in OptionsApp', async () => {
+    let settings = createMockSettings();
+    const ctrl = installChromeMock((msg) => {
+      if (msg.type === 'GET_SETTINGS') {
+        return { ok: true, settings };
+      }
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot: createMockSnapshot({ settings }) };
+      }
+      if (msg.type === 'UPDATE_SETTINGS') {
+        settings = mergeSettingsPatch(settings, msg.patch);
+        return { ok: true, settings };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<OptionsApp />);
+    const { container } = harness;
+
+    expect(container.querySelector('[data-testid="options-section-muted-keywords"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="badge-local-keyword-zero-cost"]')?.textContent).toContain(
+      '$0 Local Filter',
+    );
+    expect(container.querySelector('[data-testid="muted-keywords-empty"]')).not.toBeNull();
+
+    const input = container.querySelector('[data-testid="input-muted-keyword"]') as HTMLInputElement;
+    const addBtn = container.querySelector(
+      '[data-testid="btn-add-muted-keyword"]',
+    ) as HTMLButtonElement;
+
+    // 1. Invalid regex shows inline validation error without dispatching UPDATE_SETTINGS
+    await setInputValue(input, '/[invalid_regex/i');
+    await clickEl(addBtn);
+    const errorBox = container.querySelector('[data-testid="muted-keyword-error"]');
+    expect(errorBox).not.toBeNull();
+    expect(errorBox?.textContent).toContain('Invalid regex syntax');
+    expect(ctrl.sentMessages.some((m) => m.type === 'UPDATE_SETTINGS')).toBe(false);
+
+    // 2. Add plain keyword
+    await setInputValue(input, '#giveaway');
+    await clickEl(addBtn);
+    expect(container.querySelector('[data-testid="muted-keyword-error"]')).toBeNull();
+    expect(settings.filter.mutedKeywords).toEqual(['#giveaway']);
+
+    // 3. Duplicate (case-insensitive) shows inline validation error
+    await setInputValue(input, '#GIVEAWAY');
+    await clickEl(addBtn);
+    expect(container.querySelector('[data-testid="muted-keyword-error"]')?.textContent).toContain(
+      '已存在',
+    );
+    expect(settings.filter.mutedKeywords).toEqual(['#giveaway']);
+
+    // 4. Add valid /regex/i pattern
+    await setInputValue(input, '/\\b(airdrop|presale)\\b/i');
+    await clickEl(addBtn);
+    expect(settings.filter.mutedKeywords).toEqual(['#giveaway', '/\\b(airdrop|presale)\\b/i']);
+    expect(container.querySelectorAll('[data-testid="muted-keyword-chip"]')).toHaveLength(2);
+    expect(container.querySelector('[data-testid="badge-muted-keywords-count"]')?.textContent).toBe(
+      '2',
+    );
+
+    // 5. Remove keyword
+    await clickEl(container.querySelector('[data-testid="btn-remove-muted-keyword-#giveaway"]'));
+    expect(settings.filter.mutedKeywords).toEqual(['/\\b(airdrop|presale)\\b/i']);
+    expect(container.querySelectorAll('[data-testid="muted-keyword-chip"]')).toHaveLength(1);
+  });
 });
