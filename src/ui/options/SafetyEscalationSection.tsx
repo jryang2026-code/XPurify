@@ -16,6 +16,7 @@ import type {
 } from '@shared/types';
 import {
   CircuitBreakerBanner,
+  RangeSliderField,
   SectionCard,
   ToggleSwitch,
 } from '@ui/shared/components';
@@ -109,37 +110,37 @@ export function SafetyEscalationSection({
         }
       >
         <div className="space-y-3">
-          <div className="rounded-lg border border-slate-800 bg-[#0B0F14]/75 p-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-200">触发自动升级的累计违规次数</span>
+          <RangeSliderField
+            className="rounded-lg border border-slate-800 bg-[#0B0F14]/75 p-3"
+            label="触发自动升级的累计违规次数"
+            labelClassName="font-medium text-slate-200"
+            valueDisplay={
               <span className="xp-tabular rounded-md border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-300">
                 {escalation.repeatOffenderThreshold} 次
               </span>
-            </div>
-            <input
-              type="range"
-              min={SAFETY_LIMIT_BOUNDS.REPEAT_OFFENDER_MIN}
-              max={SAFETY_LIMIT_BOUNDS.REPEAT_OFFENDER_MAX}
-              step={1}
-              disabled={!escalation.enabled}
-              value={escalation.repeatOffenderThreshold}
-              aria-label="累犯触发次数"
-              onChange={(e) =>
-                void onPatch({
-                  filter: {
-                    escalation: { repeatOffenderThreshold: Number(e.target.value) },
-                  },
-                })
-              }
-              className="xp-slider mt-2.5 w-full"
-            />
-            <div className="xp-tabular mt-1 flex justify-between text-[10px] text-slate-500">
-              <span>2 次（激进）</span>
-              <span>3 次（推荐）</span>
-              <span>4 次</span>
-              <span>5 次（宽松）</span>
-            </div>
-          </div>
+            }
+            min={SAFETY_LIMIT_BOUNDS.REPEAT_OFFENDER_MIN}
+            max={SAFETY_LIMIT_BOUNDS.REPEAT_OFFENDER_MAX}
+            step={1}
+            disabled={!escalation.enabled}
+            value={escalation.repeatOffenderThreshold}
+            onChange={(val) =>
+              void onPatch({
+                filter: {
+                  escalation: { repeatOffenderThreshold: val },
+                },
+              })
+            }
+            sliderClassName="mt-2.5 w-full"
+            footer={
+              <div className="xp-tabular mt-1 flex justify-between text-[10px] text-slate-500">
+                <span>2 次（激进）</span>
+                <span>3 次（推荐）</span>
+                <span>4 次</span>
+                <span>5 次（宽松）</span>
+              </div>
+            }
+          />
 
           <div className="divide-y divide-slate-800/70 rounded-xl border border-slate-800 bg-[#0B0F14]/75">
             <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
@@ -224,113 +225,76 @@ export function SafetyEscalationSection({
 
           {/* Numeric Caps Grid */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-slate-800 bg-[#0B0F14]/75 p-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-300">随机间隔下限 (minDelaySec)</span>
-                <span className="xp-tabular font-semibold text-sky-300">
-                  {safety.minDelaySec} 秒
-                </span>
-              </div>
-              <input
-                type="range"
-                min={SAFETY_LIMIT_BOUNDS.MIN_DELAY_SEC_FLOOR}
-                max={SAFETY_LIMIT_BOUNDS.MIN_DELAY_SEC_CEIL}
-                step={1}
-                value={safety.minDelaySec}
-                onChange={(e) => {
-                  const nextMin = Number(e.target.value);
-                  void onPatch({
-                    safety: {
-                      minDelaySec: nextMin,
-                      maxDelaySec: Math.max(nextMin, safety.maxDelaySec),
-                    },
-                  });
-                }}
-                className="xp-slider mt-2 w-full"
-              />
-            </div>
+            <RangeSliderField
+              className="rounded-xl border border-slate-800 bg-[#0B0F14]/75 p-3"
+              label="随机间隔下限 (minDelaySec)"
+              valueDisplay={`${safety.minDelaySec} 秒`}
+              valueClassName="xp-tabular font-semibold text-sky-300"
+              min={SAFETY_LIMIT_BOUNDS.MIN_DELAY_SEC_FLOOR}
+              max={SAFETY_LIMIT_BOUNDS.MIN_DELAY_SEC_CEIL}
+              step={1}
+              value={safety.minDelaySec}
+              onChange={(nextMin) =>
+                void onPatch({
+                  safety: {
+                    minDelaySec: nextMin,
+                    maxDelaySec: Math.max(nextMin, safety.maxDelaySec),
+                  },
+                })
+              }
+            />
 
-            <div className="rounded-xl border border-slate-800 bg-[#0B0F14]/75 p-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-300">随机间隔上限 (maxDelaySec)</span>
-                <span className="xp-tabular font-semibold text-sky-300">
-                  {safety.maxDelaySec} 秒
-                </span>
-              </div>
-              <input
-                type="range"
-                min={safety.minDelaySec}
-                max={SAFETY_LIMIT_BOUNDS.MAX_DELAY_SEC_CEIL}
-                step={1}
-                value={safety.maxDelaySec}
-                onChange={(e) =>
-                  void onPatch({ safety: { maxDelaySec: Number(e.target.value) } })
-                }
-                className="xp-slider mt-2 w-full"
-              />
-            </div>
+            <RangeSliderField
+              className="rounded-xl border border-slate-800 bg-[#0B0F14]/75 p-3"
+              label="随机间隔上限 (maxDelaySec)"
+              valueDisplay={`${safety.maxDelaySec} 秒`}
+              valueClassName="xp-tabular font-semibold text-sky-300"
+              min={safety.minDelaySec}
+              max={SAFETY_LIMIT_BOUNDS.MAX_DELAY_SEC_CEIL}
+              step={1}
+              value={safety.maxDelaySec}
+              onChange={(val) => void onPatch({ safety: { maxDelaySec: val } })}
+            />
 
-            <div className="rounded-xl border border-slate-800 bg-[#0B0F14]/75 p-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-300">每日原生操作上限 (dailyBlockLimit)</span>
-                <span className="xp-tabular font-semibold text-rose-300">
-                  {safety.dailyBlockLimit} 次/24h
-                </span>
-              </div>
-              <input
-                type="range"
-                min={SAFETY_LIMIT_BOUNDS.DAILY_BLOCK_LIMIT_MIN}
-                max={SAFETY_LIMIT_BOUNDS.DAILY_BLOCK_LIMIT_MAX}
-                step={1}
-                value={safety.dailyBlockLimit}
-                onChange={(e) =>
-                  void onPatch({ safety: { dailyBlockLimit: Number(e.target.value) } })
-                }
-                className="xp-slider mt-2 w-full"
-              />
-            </div>
+            <RangeSliderField
+              className="rounded-xl border border-slate-800 bg-[#0B0F14]/75 p-3"
+              label="每日原生操作上限 (dailyBlockLimit)"
+              valueDisplay={`${safety.dailyBlockLimit} 次/24h`}
+              valueClassName="xp-tabular font-semibold text-rose-300"
+              min={SAFETY_LIMIT_BOUNDS.DAILY_BLOCK_LIMIT_MIN}
+              max={SAFETY_LIMIT_BOUNDS.DAILY_BLOCK_LIMIT_MAX}
+              step={1}
+              value={safety.dailyBlockLimit}
+              onChange={(val) => void onPatch({ safety: { dailyBlockLimit: val } })}
+            />
 
-            <div className="rounded-xl border border-slate-800 bg-[#0B0F14]/75 p-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-300">15 分钟窗口上限 (window15MinLimit)</span>
-                <span className="xp-tabular font-semibold text-amber-300">
-                  {safety.window15MinLimit} 次/15m
-                </span>
-              </div>
-              <input
-                type="range"
-                min={SAFETY_LIMIT_BOUNDS.WINDOW_15M_LIMIT_MIN}
-                max={SAFETY_LIMIT_BOUNDS.WINDOW_15M_LIMIT_MAX}
-                step={1}
-                value={safety.window15MinLimit}
-                onChange={(e) =>
-                  void onPatch({ safety: { window15MinLimit: Number(e.target.value) } })
-                }
-                className="xp-slider mt-2 w-full"
-              />
-            </div>
+            <RangeSliderField
+              className="rounded-xl border border-slate-800 bg-[#0B0F14]/75 p-3"
+              label="15 分钟窗口上限 (window15MinLimit)"
+              valueDisplay={`${safety.window15MinLimit} 次/15m`}
+              valueClassName="xp-tabular font-semibold text-amber-300"
+              min={SAFETY_LIMIT_BOUNDS.WINDOW_15M_LIMIT_MIN}
+              max={SAFETY_LIMIT_BOUNDS.WINDOW_15M_LIMIT_MAX}
+              step={1}
+              value={safety.window15MinLimit}
+              onChange={(val) => void onPatch({ safety: { window15MinLimit: val } })}
+            />
 
-            <div className="rounded-xl border border-slate-800 bg-[#0B0F14]/75 p-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-300">熔断冷却时长</span>
-                <span className="xp-tabular font-semibold text-slate-200">
-                  {safety.circuitBreakerCooldownHours} 小时
-                </span>
-              </div>
-              <input
-                type="range"
-                min={SAFETY_LIMIT_BOUNDS.COOLDOWN_HOURS_MIN}
-                max={SAFETY_LIMIT_BOUNDS.COOLDOWN_HOURS_MAX}
-                step={1}
-                value={safety.circuitBreakerCooldownHours}
-                onChange={(e) =>
-                  void onPatch({
-                    safety: { circuitBreakerCooldownHours: Number(e.target.value) },
-                  })
-                }
-                className="xp-slider mt-2 w-full"
-              />
-            </div>
+            <RangeSliderField
+              className="rounded-xl border border-slate-800 bg-[#0B0F14]/75 p-3"
+              label="熔断冷却时长"
+              valueDisplay={`${safety.circuitBreakerCooldownHours} 小时`}
+              valueClassName="xp-tabular font-semibold text-slate-200"
+              min={SAFETY_LIMIT_BOUNDS.COOLDOWN_HOURS_MIN}
+              max={SAFETY_LIMIT_BOUNDS.COOLDOWN_HOURS_MAX}
+              step={1}
+              value={safety.circuitBreakerCooldownHours}
+              onChange={(val) =>
+                void onPatch({
+                  safety: { circuitBreakerCooldownHours: val },
+                })
+              }
+            />
 
             <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#0B0F14]/75 p-3">
               <div>

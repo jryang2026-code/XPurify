@@ -17,7 +17,11 @@ import type {
 } from '@shared/types';
 import {
   EmptyState,
+  LabeledInput,
+  LabeledSelect,
+  LabeledTextarea,
   ProbabilityPill,
+  RangeSliderField,
   SectionCard,
   ToggleSwitch,
 } from '@ui/shared/components';
@@ -239,69 +243,56 @@ export function CustomRulesSection({
       >
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-            <div className="sm:col-span-8">
-              <label className="mb-1 block text-[11px] font-medium text-slate-300">
-                规则名称
-              </label>
-              <input
-                type="text"
-                value={name}
-                data-testid="input-rule-name"
-                onChange={(e) => setName(e.target.value)}
-                placeholder="例如：过滤卖课引流贴"
-                className="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
-              />
-            </div>
-
-            <div className="sm:col-span-4">
-              <label className="mb-1 block text-[11px] font-medium text-slate-300">
-                触发动作
-              </label>
-              <select
-                value={action}
-                data-testid="select-rule-action"
-                onChange={(e) => setAction(e.target.value as DimensionAction)}
-                className="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-2 text-xs text-slate-100 focus:border-[#1D9BF0] focus:outline-none"
-              >
-                <option value="collapse">仅折叠</option>
-                <option value="stage_block">折叠并入拉黑队列</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-[11px] font-medium text-slate-300">
-              自然语言判定描述（直接编译为 noul 判定问题）
-            </label>
-            <textarea
-              rows={3}
-              value={instruction}
-              data-testid="input-rule-instruction"
-              onChange={(e) => setInstruction(e.target.value)}
-              placeholder="例如：判断该推文是否在贩卖 AI 焦虑、推销付费提示词或要求评论关键词领资料..."
-              className="w-full resize-y rounded-lg border border-slate-700/90 bg-[#0B0F14] px-3 py-2 text-xs leading-relaxed text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
+            <LabeledInput
+              className="sm:col-span-8"
+              label="规则名称"
+              type="text"
+              value={name}
+              data-testid="input-rule-name"
+              onChange={(e) => setName(e.target.value)}
+              placeholder="例如：过滤卖课引流贴"
+              inputClassName="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
             />
+
+            <LabeledSelect
+              className="sm:col-span-4"
+              label="触发动作"
+              value={action}
+              data-testid="select-rule-action"
+              onChange={(e) => setAction(e.target.value as DimensionAction)}
+              selectClassName="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-2 text-xs text-slate-100 focus:border-[#1D9BF0] focus:outline-none"
+            >
+              <option value="collapse">仅折叠</option>
+              <option value="stage_block">折叠并入拉黑队列</option>
+            </LabeledSelect>
           </div>
+
+          <LabeledTextarea
+            label="自然语言判定描述（直接编译为 noul 判定问题）"
+            rows={3}
+            value={instruction}
+            data-testid="input-rule-instruction"
+            onChange={(e) => setInstruction(e.target.value)}
+            placeholder="例如：判断该推文是否在贩卖 AI 焦虑、推销付费提示词或要求评论关键词领资料..."
+            textareaClassName="w-full resize-y rounded-lg border border-slate-700/90 bg-[#0B0F14] px-3 py-2 text-xs leading-relaxed text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-800 bg-[#0B0F14]/70 px-3 py-2.5">
-            <div className="min-w-[180px] flex-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-400">概率阈值</span>
-                <span className="xp-tabular font-semibold text-sky-300">
-                  {formatPercent(threshold)}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.5}
-                max={0.95}
-                step={0.01}
-                value={threshold}
-                data-testid="slider-rule-threshold"
-                onChange={(e) => setThreshold(Number(e.target.value))}
-                className="xp-slider mt-1.5 w-full"
-              />
-            </div>
+            <RangeSliderField
+              className="min-w-[180px] flex-1"
+              headerClassName="flex items-center justify-between text-[11px]"
+              label="概率阈值"
+              labelClassName="text-slate-400"
+              valueDisplay={formatPercent(threshold)}
+              valueClassName="xp-tabular font-semibold text-sky-300"
+              min={0.5}
+              max={0.95}
+              step={0.01}
+              value={threshold}
+              testId="slider-rule-threshold"
+              onChange={setThreshold}
+              sliderClassName="mt-1.5 w-full"
+            />
 
             <div className="flex items-center gap-2">
               <span className="text-[11px] text-slate-300">立即启用</span>

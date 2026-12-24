@@ -1,4 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useState,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -493,5 +501,233 @@ export function AuthorAvatar({
     >
       {initial}
     </span>
+  );
+}
+
+// ----------------------------------------------------------------------------
+// RangeSliderField
+// ----------------------------------------------------------------------------
+
+export interface RangeSliderFieldProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (next: number) => void;
+  valueDisplay: ReactNode;
+  valueTestId?: string;
+  disabled?: boolean;
+  id?: string;
+  testId?: string;
+  tone?: 'sky' | 'emerald';
+  className?: string;
+  headerClassName?: string;
+  labelClassName?: string;
+  valueClassName?: string;
+  sliderClassName?: string;
+  footer?: ReactNode;
+}
+
+export function RangeSliderField({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  onChange,
+  valueDisplay,
+  valueTestId,
+  disabled = false,
+  id,
+  testId,
+  tone = 'sky',
+  className = '',
+  headerClassName = 'flex items-center justify-between gap-2 text-xs',
+  labelClassName = 'text-slate-300',
+  valueClassName = 'xp-tabular font-semibold text-sky-300',
+  sliderClassName = 'mt-2 w-full',
+  footer,
+}: RangeSliderFieldProps) {
+  const generatedId = useId();
+  const sliderId = id ?? generatedId;
+  const toneCls = tone === 'emerald' ? 'xp-slider-emerald' : '';
+
+  return (
+    <div className={className}>
+      <div className={headerClassName}>
+        <label htmlFor={sliderId} className={`cursor-pointer ${labelClassName}`}>
+          {label}
+        </label>
+        {typeof valueDisplay === 'string' || typeof valueDisplay === 'number' ? (
+          <span className={valueClassName} data-testid={valueTestId}>
+            {valueDisplay}
+          </span>
+        ) : (
+          <div data-testid={valueTestId}>{valueDisplay}</div>
+        )}
+      </div>
+      <input
+        id={sliderId}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        value={value}
+        data-testid={testId}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className={`xp-slider ${toneCls} ${sliderClassName}`.trim()}
+      />
+      {footer}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------
+// FormField, LabeledInput, LabeledSelect & LabeledTextarea
+// ----------------------------------------------------------------------------
+
+export interface FormFieldProps {
+  label: string;
+  id?: string;
+  srOnlyLabel?: boolean;
+  className?: string;
+  labelClassName?: string;
+  children: (id: string) => ReactNode;
+}
+
+export function FormField({
+  label,
+  id,
+  srOnlyLabel = false,
+  className = '',
+  labelClassName = 'mb-1 block text-[11px] font-medium text-slate-300',
+  children,
+}: FormFieldProps) {
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
+
+  return (
+    <div className={className}>
+      <label htmlFor={fieldId} className={srOnlyLabel ? 'sr-only' : labelClassName}>
+        {label}
+      </label>
+      {children(fieldId)}
+    </div>
+  );
+}
+
+export interface LabeledInputProps
+  extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'className'> {
+  label: string;
+  id?: string;
+  srOnlyLabel?: boolean;
+  className?: string;
+  labelClassName?: string;
+  inputClassName?: string;
+  endAdornment?: ReactNode;
+}
+
+export function LabeledInput({
+  label,
+  id,
+  srOnlyLabel = false,
+  className = '',
+  labelClassName,
+  inputClassName = '',
+  endAdornment,
+  type = 'text',
+  ...inputProps
+}: LabeledInputProps) {
+  return (
+    <FormField
+      label={label}
+      id={id}
+      srOnlyLabel={srOnlyLabel}
+      className={className}
+      labelClassName={labelClassName}
+    >
+      {(fieldId) =>
+        endAdornment ? (
+          <div className="relative">
+            <input id={fieldId} type={type} className={inputClassName} {...inputProps} />
+            {endAdornment}
+          </div>
+        ) : (
+          <input id={fieldId} type={type} className={inputClassName} {...inputProps} />
+        )
+      }
+    </FormField>
+  );
+}
+
+export interface LabeledSelectProps
+  extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'id' | 'className'> {
+  label: string;
+  id?: string;
+  srOnlyLabel?: boolean;
+  className?: string;
+  labelClassName?: string;
+  selectClassName?: string;
+  children: ReactNode;
+}
+
+export function LabeledSelect({
+  label,
+  id,
+  srOnlyLabel = false,
+  className = '',
+  labelClassName,
+  selectClassName = '',
+  children,
+  ...selectProps
+}: LabeledSelectProps) {
+  return (
+    <FormField
+      label={label}
+      id={id}
+      srOnlyLabel={srOnlyLabel}
+      className={className}
+      labelClassName={labelClassName}
+    >
+      {(fieldId) => (
+        <select id={fieldId} className={selectClassName} {...selectProps}>
+          {children}
+        </select>
+      )}
+    </FormField>
+  );
+}
+
+export interface LabeledTextareaProps
+  extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'id' | 'className'> {
+  label: string;
+  id?: string;
+  srOnlyLabel?: boolean;
+  className?: string;
+  labelClassName?: string;
+  textareaClassName?: string;
+}
+
+export function LabeledTextarea({
+  label,
+  id,
+  srOnlyLabel = false,
+  className = '',
+  labelClassName,
+  textareaClassName = '',
+  ...textareaProps
+}: LabeledTextareaProps) {
+  return (
+    <FormField
+      label={label}
+      id={id}
+      srOnlyLabel={srOnlyLabel}
+      className={className}
+      labelClassName={labelClassName}
+    >
+      {(fieldId) => <textarea id={fieldId} className={textareaClassName} {...textareaProps} />}
+    </FormField>
   );
 }

@@ -22,7 +22,7 @@ import type {
   ExtensionSettings,
   StageAuthorInput,
 } from '@shared/types';
-import { AuthorAvatar, EmptyState, SectionCard } from '@ui/shared/components';
+import { AuthorAvatar, EmptyState, LabeledInput, SectionCard } from '@ui/shared/components';
 import { formatClockTime, formatRelativeTime } from '@ui/shared/runtime';
 import type { MutationOutcome } from '@ui/shared/useDashboard';
 
@@ -350,14 +350,16 @@ export function AuthorsAndListsTab({
             icon={<Sparkles className="h-4 w-4 text-emerald-400" />}
             tone="emerald"
           >
-            <form onSubmit={(e) => void handleAddWhitelist(e)} className="flex gap-1.5">
-              <input
+            <form onSubmit={(e) => void handleAddWhitelist(e)} className="flex items-end gap-1.5">
+              <LabeledInput
+                className="min-w-0 flex-1"
+                label="添加白名单账号"
                 type="text"
                 value={whitelistInput}
                 data-testid="input-whitelist-handle"
                 onChange={(e) => setWhitelistInput(e.target.value)}
                 placeholder="输入 @handle，例如 alice_dev"
-                className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500/60 focus:outline-none"
+                inputClassName="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500/60 focus:outline-none"
               />
               <button
                 type="submit"
@@ -402,13 +404,15 @@ export function AuthorsAndListsTab({
             subtitle="不调用 X 接口，直接本地即时折叠该账号所有推文与回复"
             icon={<EyeOff className="h-4 w-4 text-sky-400" />}
           >
-            <form onSubmit={(e) => void handleAddLocalMute(e)} className="flex gap-1.5">
-              <input
+            <form onSubmit={(e) => void handleAddLocalMute(e)} className="flex items-end gap-1.5">
+              <LabeledInput
+                className="min-w-0 flex-1"
+                label="添加本地屏蔽账号"
                 type="text"
                 value={localMuteInput}
                 onChange={(e) => setLocalMuteInput(e.target.value)}
                 placeholder="输入 @handle 加入本地屏蔽"
-                className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0]/60 focus:outline-none"
+                inputClassName="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0]/60 focus:outline-none"
               />
               <button
                 type="submit"
@@ -452,13 +456,15 @@ export function AuthorsAndListsTab({
             subtitle="即使开启了“自动保护已关注账号”，以下账号仍会被 AI 评估净化"
             icon={<Users className="h-4 w-4 text-amber-400" />}
           >
-            <form onSubmit={(e) => void handleAddOverride(e)} className="flex gap-1.5">
-              <input
+            <form onSubmit={(e) => void handleAddOverride(e)} className="flex items-end gap-1.5">
+              <LabeledInput
+                className="min-w-0 flex-1"
+                label="添加已关注例外账号"
                 type="text"
                 value={overrideInput}
                 onChange={(e) => setOverrideInput(e.target.value)}
                 placeholder="输入已关注但需过滤的 @handle"
-                className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-500/60 focus:outline-none"
+                inputClassName="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-500/60 focus:outline-none"
               />
               <button
                 type="submit"

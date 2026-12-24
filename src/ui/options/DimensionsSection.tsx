@@ -8,6 +8,7 @@ import type {
 } from '@shared/types';
 import {
   ProbabilityPill,
+  RangeSliderField,
   ReasonBadge,
   SectionCard,
   ToggleSwitch,
@@ -76,37 +77,35 @@ export function DimensionsSection({ settings, onPatch }: DimensionsSectionProps)
             概率达到阈值，系统将自动放行保护，避免误杀高质量技术内容（以一线开源作者、独立开发者与硬核工程师的实战分享为校准基准）。
           </p>
 
-          <div className="rounded-lg border border-emerald-500/25 bg-[#0B0F14]/65 p-3">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-emerald-200">干货保护触发阈值（越低保护越强）</span>
-              <ProbabilityPill probability={builderProtectionThreshold} tone="emerald" />
-            </div>
-            <input
-              type="range"
-              min={0.5}
-              max={0.95}
-              step={0.01}
-              disabled={!builderProtectionEnabled}
-              value={builderProtectionThreshold}
-              data-testid="slider-builder-threshold"
-              aria-label="干货保护阈值"
-              onChange={(e) => {
-                const val = Number(e.target.value);
-                void onPatch({
-                  filter: {
-                    builderProtectionThreshold: val,
-                    dimensions: { genuine_builder: { threshold: val } },
-                  },
-                });
-              }}
-              className="xp-slider xp-slider-emerald mt-2.5 w-full"
-            />
-            <div className="xp-tabular mt-1 flex justify-between text-[10px] text-emerald-300/70">
-              <span>50%（强保护）</span>
-              <span>当前 {formatPercent(builderProtectionThreshold)}</span>
-              <span>95%（严格放行）</span>
-            </div>
-          </div>
+          <RangeSliderField
+            className="rounded-lg border border-emerald-500/25 bg-[#0B0F14]/65 p-3"
+            label="干货保护触发阈值（越低保护越强）"
+            labelClassName="font-medium text-emerald-200"
+            valueDisplay={<ProbabilityPill probability={builderProtectionThreshold} tone="emerald" />}
+            min={0.5}
+            max={0.95}
+            step={0.01}
+            disabled={!builderProtectionEnabled}
+            value={builderProtectionThreshold}
+            testId="slider-builder-threshold"
+            tone="emerald"
+            sliderClassName="mt-2.5 w-full"
+            onChange={(val) => {
+              void onPatch({
+                filter: {
+                  builderProtectionThreshold: val,
+                  dimensions: { genuine_builder: { threshold: val } },
+                },
+              });
+            }}
+            footer={
+              <div className="xp-tabular mt-1 flex justify-between text-[10px] text-emerald-300/70">
+                <span>50%（强保护）</span>
+                <span>当前 {formatPercent(builderProtectionThreshold)}</span>
+                <span>95%（严格放行）</span>
+              </div>
+            }
+          />
         </div>
       </SectionCard>
 
@@ -161,32 +160,23 @@ export function DimensionsSection({ settings, onPatch }: DimensionsSectionProps)
 
                 {/* Threshold Slider & Action Selector */}
                 <div className="mt-3 grid grid-cols-1 gap-3 border-t border-slate-800/70 pt-3 sm:grid-cols-12 sm:items-center">
-                  <div className="sm:col-span-7">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-400">判定概率阈值</span>
-                      <span
-                        className="xp-tabular font-semibold text-sky-300"
-                        data-testid={`threshold-value-${dimId}`}
-                      >
-                        {formatPercent(cfg.threshold)}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={0.95}
-                      step={0.01}
-                      disabled={!cfg.enabled}
-                      value={cfg.threshold}
-                      data-testid={`slider-dim-${dimId}`}
-                      aria-label={`${meta.labelZh} 概率阈值`}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        updateDimension(dimId, { threshold: val });
-                      }}
-                      className="xp-slider mt-1.5 w-full"
-                    />
-                  </div>
+                  <RangeSliderField
+                    className="sm:col-span-7"
+                    headerClassName="flex items-center justify-between text-[11px]"
+                    label={`${meta.shortLabelZh} 判定概率阈值`}
+                    labelClassName="text-slate-400"
+                    valueDisplay={formatPercent(cfg.threshold)}
+                    valueClassName="xp-tabular font-semibold text-sky-300"
+                    valueTestId={`threshold-value-${dimId}`}
+                    min={0.5}
+                    max={0.95}
+                    step={0.01}
+                    disabled={!cfg.enabled}
+                    value={cfg.threshold}
+                    testId={`slider-dim-${dimId}`}
+                    sliderClassName="mt-1.5 w-full"
+                    onChange={(val) => updateDimension(dimId, { threshold: val })}
+                  />
 
                   <div className="sm:col-span-5">
                     <div className="mb-1 text-[11px] text-slate-400">命中触发动作</div>

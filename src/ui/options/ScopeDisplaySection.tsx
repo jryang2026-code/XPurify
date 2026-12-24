@@ -14,7 +14,7 @@ import type {
   ExtensionSettings,
   HiddenDisplayMode,
 } from '@shared/types';
-import { SectionCard, ToggleSwitch } from '@ui/shared/components';
+import { LabeledInput, SectionCard, ToggleSwitch } from '@ui/shared/components';
 
 interface ScopeDisplaySectionProps {
   settings: ExtensionSettings;
@@ -26,6 +26,7 @@ const DISPLAY_MODES: readonly HiddenDisplayMode[] = ['slim_pill', 'blur_tag', 'f
 function HandleListEditor({
   title,
   subtitle,
+  inputLabel,
   handles,
   placeholder,
   badgeCls,
@@ -35,6 +36,7 @@ function HandleListEditor({
 }: {
   title: string;
   subtitle: string;
+  inputLabel: string;
   handles: string[];
   placeholder: string;
   badgeCls: string;
@@ -59,13 +61,15 @@ function HandleListEditor({
         <div className="text-[11px] text-slate-400">{subtitle}</div>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex gap-1.5">
-        <input
+      <form onSubmit={handleSubmit} className="flex items-end gap-1.5">
+        <LabeledInput
+          className="min-w-0 flex-1"
+          label={inputLabel}
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder={placeholder}
-          className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#11161D] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
+          inputClassName="w-full rounded-lg border border-slate-700/90 bg-[#11161D] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
         />
         <button
           type="submit"
@@ -280,6 +284,7 @@ export function ScopeDisplaySection({ settings, onPatch }: ScopeDisplaySectionPr
           <HandleListEditor
             title="白名单账号（Whitelist）"
             subtitle="永不折叠、不计费"
+            inputLabel="添加白名单账号"
             handles={whitelistHandles}
             placeholder="输入 @handle 加入白名单"
             badgeCls="border-emerald-500/35 bg-emerald-950/50 text-emerald-200"
@@ -300,6 +305,7 @@ export function ScopeDisplaySection({ settings, onPatch }: ScopeDisplaySectionPr
           <HandleListEditor
             title="本地屏蔽账号（Local Mute）"
             subtitle="0 风控、0 API 调用，直接在本地即时折叠"
+            inputLabel="添加本地屏蔽账号"
             handles={localMuteHandles}
             placeholder="输入 @handle 加入本地屏蔽"
             badgeCls="border-sky-500/35 bg-sky-950/50 text-sky-200"
@@ -320,6 +326,7 @@ export function ScopeDisplaySection({ settings, onPatch }: ScopeDisplaySectionPr
           <HandleListEditor
             title="已关注但允许过滤（Following Overrides）"
             subtitle="对这些已关注账号取消自动保护，照常参与 AI 净化"
+            inputLabel="添加已关注例外账号"
             handles={unprotectedFollowingHandles}
             placeholder="输入 @handle 加入已关注例外"
             badgeCls="border-amber-500/35 bg-amber-950/40 text-amber-200"

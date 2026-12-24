@@ -1,4 +1,6 @@
+import { getByLabelText } from '@testing-library/dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DIMENSION_METADATA, NEGATIVE_DIMENSION_IDS } from '@shared/constants';
 import { mergeSettingsPatch } from '@shared/storage';
 import { OptionsApp } from '@ui/options/OptionsApp';
 import {
@@ -368,5 +370,120 @@ describe('OptionsApp (v0.4 Calm Focus 3-Tab Studio)', () => {
         .querySelector('[data-testid="drawer-advanced-dimensions"] summary')
         ?.textContent,
     ).toContain('自定义阈值');
+  });
+
+  it('associates every slider, select, text input, and textarea with a unique <label htmlFor> accessible via getByLabelText', async () => {
+    const settings = createMockSettings({ api: { geminiApiKey: '' } });
+    installChromeMock((msg) => {
+      if (msg.type === 'GET_SETTINGS') {
+        return { ok: true, settings };
+      }
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot: createMockSnapshot({ settings }) };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<OptionsApp />);
+    const { container } = harness;
+
+    const assertUniqueLabeledControl = (
+      control: HTMLElement,
+      seenIds: Set<string>,
+      expectedTestId?: string,
+    ) => {
+      const id = control.getAttribute('id');
+      expect(id).toBeTruthy();
+      expect(seenIds.has(id!)).toBe(false);
+      seenIds.add(id!);
+      const linkedLabel = Array.from(container.querySelectorAll('label')).find(
+        (label) => label.getAttribute('for') === id,
+      );
+      expect(linkedLabel).toBeDefined();
+      if (expectedTestId) {
+        expect(control.getAttribute('data-testid')).toBe(expectedTestId);
+      }
+    };
+
+    // 1. Strategy tab: CustomRulesSection (3 fields + 1 slider) & DimensionsSection (7 sliders)
+    const strategyIds = new Set<string>();
+    assertUniqueLabeledControl(
+      getByLabelText(container, '规则名称'),
+      strategyIds,
+      'input-rule-name',
+    );
+    assertUniqueLabeledControl(
+      getByLabelText(container, '触发动作'),
+      strategyIds,
+      'select-rule-action',
+    );
+    assertUniqueLabeledControl(
+      getByLabelText(container, /自然语言判定描述/),
+      strategyIds,
+      'input-rule-instruction',
+    );
+    assertUniqueLabeledControl(
+      getByLabelText(container, '概率阈值'),
+      strategyIds,
+      'slider-rule-threshold',
+    );
+
+    const dimDrawer = container.querySelector(
+      '[data-testid="drawer-advanced-dimensions"]',
+    ) as HTMLDetailsElement;
+    dimDrawer.open = true;
+
+    assertUniqueLabeledControl(
+      getByLabelText(container, /干货保护触发阈值/),
+      strategyIds,
+      'slider-builder-threshold',
+    );
+    for (const dimId of NEGATIVE_DIMENSION_IDS) {
+      const meta = DIMENSION_METADATA[dimId];
+      assertUniqueLabeledControl(
+        getByLabelText(container, `${meta.shortLabelZh} 判定概率阈值`),
+        strategyIds,
+        `slider-dim-${dimId}`,
+      );
+    }
+
+    // 2. API tab: ApiModelSection Gemini API Key input
+    await clickEl(container.querySelector('[data-testid="options-nav-api"]'));
+    const apiIds = new Set<string>();
+    assertUniqueLabeledControl(
+      getByLabelText(container, 'Gemini API Key'),
+      apiIds,
+      'input-gemini-api-key',
+    );
+
+    // 3. Lists & Data tab: ScopeDisplaySection (3 HandleListEditor inputs), DataMaintenanceSection (textarea), SafetyEscalationSection (6 sliders)
+    await clickEl(container.querySelector('[data-testid="options-nav-lists_data"]'));
+    const listsIds = new Set<string>();
+    assertUniqueLabeledControl(getByLabelText(container, '添加白名单账号'), listsIds);
+    assertUniqueLabeledControl(getByLabelText(container, '添加本地屏蔽账号'), listsIds);
+    assertUniqueLabeledControl(getByLabelText(container, '添加已关注例外账号'), listsIds);
+    assertUniqueLabeledControl(
+      getByLabelText(container, '粘贴 JSON 配置内容'),
+      listsIds,
+      'textarea-import-json',
+    );
+
+    const safetyDrawer = container.querySelector(
+      '[data-testid="drawer-advanced-safety"]',
+    ) as HTMLDetailsElement;
+    safetyDrawer.open = true;
+
+    assertUniqueLabeledControl(getByLabelText(container, '触发自动升级的累计违规次数'), listsIds);
+    assertUniqueLabeledControl(getByLabelText(container, '随机间隔下限 (minDelaySec)'), listsIds);
+    assertUniqueLabeledControl(getByLabelText(container, '随机间隔上限 (maxDelaySec)'), listsIds);
+    assertUniqueLabeledControl(
+      getByLabelText(container, '每日原生操作上限 (dailyBlockLimit)'),
+      listsIds,
+    );
+    assertUniqueLabeledControl(
+      getByLabelText(container, '15 分钟窗口上限 (window15MinLimit)'),
+      listsIds,
+    );
+    assertUniqueLabeledControl(getByLabelText(container, '熔断冷却时长'), listsIds);
   });
 });

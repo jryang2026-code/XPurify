@@ -23,7 +23,7 @@ import type {
   FactCheckModelId,
   ImageResolutionMode,
 } from '@shared/types';
-import { SectionCard, ToggleSwitch } from '@ui/shared/components';
+import { LabeledInput, SectionCard, ToggleSwitch } from '@ui/shared/components';
 import { sendRuntimeMessage } from '@ui/shared/runtime';
 
 interface ApiModelSectionProps {
@@ -154,27 +154,29 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
         icon={<KeyRound className="h-4 w-4 text-[#1D9BF0]" />}
       >
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[240px] flex-1">
-              <input
-                type={showKey ? 'text' : 'password'}
-                value={apiKeyDraft}
-                data-testid="input-gemini-api-key"
-                onChange={(e) => setApiKeyDraft(e.target.value)}
-                placeholder="输入 Google AI Studio Authorization Key"
-                autoComplete="off"
-                spellCheck={false}
-                className="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] py-2 pr-9 pl-3 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
-              />
-              <button
-                type="button"
-                aria-label={showKey ? '隐藏 API Key' : '显示 API Key'}
-                onClick={() => setShowKey((prev) => !prev)}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-100"
-              >
-                {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <LabeledInput
+              className="min-w-[240px] flex-1"
+              label="Gemini API Key"
+              type={showKey ? 'text' : 'password'}
+              value={apiKeyDraft}
+              data-testid="input-gemini-api-key"
+              onChange={(e) => setApiKeyDraft(e.target.value)}
+              placeholder="输入 Google AI Studio Authorization Key"
+              autoComplete="off"
+              spellCheck={false}
+              inputClassName="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] py-2 pr-9 pl-3 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
+              endAdornment={
+                <button
+                  type="button"
+                  aria-label={showKey ? '隐藏 API Key' : '显示 API Key'}
+                  onClick={() => setShowKey((prev) => !prev)}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-100"
+                >
+                  {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              }
+            />
 
             <button
               type="button"

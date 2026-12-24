@@ -1,3 +1,4 @@
+import { getByLabelText } from '@testing-library/dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeSettingsPatch } from '@shared/storage';
 import type { BatchExecutionState, FactCheckResult } from '@shared/types';
@@ -392,5 +393,44 @@ describe('SidePanelApp', () => {
     expect(buttonLabels).not.toContain('入拉黑队列');
     expect(buttonLabels).not.toContain('联网核查');
     expect(buttonLabels).not.toContain('信任作者');
+  });
+
+  it('exposes unique <label htmlFor> bindings for all list inputs in AuthorsAndListsTab via getByLabelText', async () => {
+    const snapshot = createMockSnapshot();
+    installChromeMock((msg) => {
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<SidePanelApp />);
+    const { container } = harness;
+
+    await clickEl(container.querySelector('[data-testid="sidepanel-tab-authors"]'));
+    const listsSubBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('白名单 & 屏蔽'),
+    );
+    await clickEl(listsSubBtn ?? null);
+
+    const seenIds = new Set<string>();
+    for (const [labelText, expectedTestId] of [
+      ['添加白名单账号', 'input-whitelist-handle'],
+      ['添加本地屏蔽账号', undefined],
+      ['添加已关注例外账号', undefined],
+    ] as const) {
+      const input = getByLabelText(container, labelText);
+      const id = input.getAttribute('id');
+      expect(id).toBeTruthy();
+      expect(seenIds.has(id!)).toBe(false);
+      seenIds.add(id!);
+      const linkedLabel = Array.from(container.querySelectorAll('label')).find(
+        (label) => label.getAttribute('for') === id,
+      );
+      expect(linkedLabel).toBeDefined();
+      if (expectedTestId) {
+        expect(input.getAttribute('data-testid')).toBe(expectedTestId);
+      }
+    }
   });
 });
