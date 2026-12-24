@@ -382,7 +382,11 @@ export function AuthorsAndListsTab({
                       aria-label={`移出白名单 @${h}`}
                       onClick={async () => {
                         const res = await onUntrust(h);
-                        if (res.ok) onNotify('info', `已将 @${h} 移出白名单`);
+                        if (res.ok) {
+                          onNotify('info', `已将 @${h} 移出白名单`);
+                        } else {
+                          onNotify('error', res.error || `移出白名单 @${h} 失败`);
+                        }
                       }}
                       className="cursor-pointer rounded-full p-0.5 hover:bg-emerald-500/25"
                     >
@@ -432,7 +436,11 @@ export function AuthorsAndListsTab({
                       aria-label={`取消本地屏蔽 @${h}`}
                       onClick={async () => {
                         const res = await onLocalUnmute(h);
-                        if (res.ok) onNotify('info', `已取消本地屏蔽 @${h}`);
+                        if (res.ok) {
+                          onNotify('info', `已取消本地屏蔽 @${h}`);
+                        } else {
+                          onNotify('error', res.error || `取消本地屏蔽 @${h} 失败`);
+                        }
                       }}
                       className="cursor-pointer rounded-full p-0.5 hover:bg-sky-500/25"
                     >

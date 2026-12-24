@@ -335,6 +335,7 @@ export interface RenderTweetCellOptions {
   isAutoProtectedFollowing?: boolean;
   stagedHandles?: ReadonlySet<string>;
   factCheckState?: FactCheckCardState;
+  actionError?: string;
   callbacks: TweetUiCallbacks;
 }
 
@@ -354,6 +355,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
     isAutoProtectedFollowing = false,
     stagedHandles,
     factCheckState,
+    actionError,
     callbacks,
   } = opts;
   const doc = cell.ownerDocument || document;
@@ -404,6 +406,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
         expanded,
         calmPillStyle,
         isStaged,
+        actionError,
         callbacks,
       );
       cell.insertBefore(pill, cell.firstChild);
@@ -415,7 +418,13 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
     article.dataset.xpState = evaluation ? 'keep' : 'pending';
     cell.classList.add('xp-cell-has-hover');
 
-    const hoverBar = buildHoverActionBar(doc, tweet, isAutoProtectedFollowing, callbacks);
+    const hoverBar = buildHoverActionBar(
+      doc,
+      tweet,
+      isAutoProtectedFollowing,
+      actionError,
+      callbacks,
+    );
     cell.appendChild(hoverBar);
 
     const builderBadge = buildBuilderFooterBadge(doc, evaluation);
@@ -431,6 +440,17 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
   }
 }
 
+function buildActionErrorBadge(doc: Document, message: string): HTMLElement {
+  const badge = doc.createElement('span');
+  badge.setAttribute(XP_UI_ATTR, 'true');
+  badge.dataset.xpRole = 'action-error';
+  badge.setAttribute('role', 'alert');
+  badge.className = 'xp-action-error';
+  badge.textContent = `${message} · 可重试`;
+  badge.title = `${message}（点击按钮可重试）`;
+  return badge;
+}
+
 function buildCollapsedPillBar(
   doc: Document,
   tweet: NormalizedTweet,
@@ -439,6 +459,7 @@ function buildCollapsedPillBar(
   expanded: boolean,
   calmPillStyle: boolean,
   isStaged: boolean,
+  actionError: string | undefined,
   callbacks: TweetUiCallbacks,
 ): HTMLElement {
   const isPromotedAd = evaluation.source === 'promoted_ad';
@@ -454,6 +475,7 @@ function buildCollapsedPillBar(
     classes.push('xp-pill-calm');
     if (isPromotedAd) classes.push('xp-pill-calm-ad');
   }
+  if (actionError) classes.push('xp-has-error');
   bar.className = classes.join(' ');
 
   // Preserve full diagnostic reason + probability in hover tooltip even in Calm mode
@@ -568,6 +590,9 @@ function buildCollapsedPillBar(
     actions.appendChild(factCheckBtn);
   }
 
+  if (actionError) {
+    bar.appendChild(buildActionErrorBadge(doc, actionError));
+  }
   bar.appendChild(actions);
   return bar;
 }
@@ -598,12 +623,17 @@ function buildHoverActionBar(
   doc: Document,
   tweet: NormalizedTweet,
   isAutoProtectedFollowing: boolean,
+  actionError: string | undefined,
   callbacks: TweetUiCallbacks,
 ): HTMLElement {
   const wrap = doc.createElement('div');
   wrap.setAttribute(XP_UI_ATTR, 'true');
   wrap.dataset.xpRole = 'hover-bar';
-  wrap.className = 'xp-hover-bar';
+  wrap.className = actionError ? 'xp-hover-bar xp-has-error' : 'xp-hover-bar';
+
+  if (actionError) {
+    wrap.appendChild(buildActionErrorBadge(doc, actionError));
+  }
 
   const controls = doc.createElement('div');
   controls.className = 'xp-hover-controls';

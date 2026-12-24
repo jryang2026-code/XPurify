@@ -748,4 +748,47 @@ describe('dom-extractor route detection & fallback extraction', () => {
     const opReply = extractTweetFromDom(cell, 'replies', '999999', Date.now(), focal!.authorHandle);
     expect(opReply?.isThreadOp).toBe(true);
   });
+
+  it('renders scoped inline actionError badges with XP_UI_ATTR on pill bars and hover bars', () => {
+    const { cell, article } = createTweetCellDom('999888', 'ErrorCase');
+    const callbacks = makeCallbacks();
+    const tweet = makeSampleTweet({ tweetId: '999888' });
+    const flaggedEval = makeFlaggedEvaluation({ tweetId: '999888' });
+
+    renderTweetCell({
+      cell,
+      article,
+      tweet,
+      evaluation: flaggedEval,
+      displayMode: 'slim_pill',
+      expanded: false,
+      actionError: 'storage error',
+      callbacks,
+    });
+
+    const pill = cell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]');
+    expect(pill?.classList.contains('xp-has-error')).toBe(true);
+    const pillError = pill?.querySelector<HTMLElement>('[data-xp-role="action-error"]');
+    expect(pillError?.getAttribute('data-xp-ui')).toBe('true');
+    expect(pillError?.getAttribute('role')).toBe('alert');
+    expect(pillError?.textContent).toContain('storage error');
+
+    renderTweetCell({
+      cell,
+      article,
+      tweet,
+      evaluation: { ...flaggedEval, action: 'keep' },
+      displayMode: 'slim_pill',
+      expanded: false,
+      actionError: 'storage error',
+      callbacks,
+    });
+
+    const hoverBar = cell.querySelector<HTMLElement>('[data-xp-role="hover-bar"]');
+    expect(hoverBar?.classList.contains('xp-has-error')).toBe(true);
+    const hoverError = hoverBar?.querySelector<HTMLElement>('[data-xp-role="action-error"]');
+    expect(hoverError?.getAttribute('data-xp-ui')).toBe('true');
+    expect(hoverError?.getAttribute('role')).toBe('alert');
+    expect(hoverError?.textContent).toContain('storage error');
+  });
 });

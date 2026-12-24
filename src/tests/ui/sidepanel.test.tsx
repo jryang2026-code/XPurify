@@ -1,3 +1,4 @@
+import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeSettingsPatch } from '@shared/storage';
 import type { BatchExecutionState, FactCheckResult } from '@shared/types';
@@ -392,5 +393,87 @@ describe('SidePanelApp', () => {
     expect(buttonLabels).not.toContain('入拉黑队列');
     expect(buttonLabels).not.toContain('联网核查');
     expect(buttonLabels).not.toContain('信任作者');
+  });
+
+  it('shows fixed error toast for failed whitelist and local-mute removals and keeps error toasts visible for 6000ms', async () => {
+    const snapshot = createMockSnapshot({
+      settings: {
+        ...createMockSnapshot().settings,
+        filter: {
+          ...createMockSnapshot().settings.filter,
+          whitelistHandles: ['alice_dev'],
+          localMuteHandles: ['spam_bot'],
+        },
+      },
+    });
+
+    installChromeMock((msg) => {
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot };
+      }
+      if (msg.type === 'UNTRUST_AUTHOR') {
+        return { ok: false, error: '移除白名单存储失败' };
+      }
+      if (msg.type === 'LOCAL_UNMUTE_AUTHOR') {
+        return { ok: false, error: '取消本地屏蔽存储失败' };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<SidePanelApp />);
+    const { container } = harness;
+
+    await clickEl(container.querySelector('[data-testid="sidepanel-tab-authors"]'));
+    const listsSubBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('白名单 & 屏蔽'),
+    );
+    await clickEl(listsSubBtn ?? null);
+
+    vi.useFakeTimers();
+    try {
+      // Failed whitelist removal triggers error toast inside fixed viewport overlay
+      const untrustBtn = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="移出白名单 @alice_dev"]',
+      );
+      await act(async () => {
+        untrustBtn?.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const overlay = container.querySelector('[data-testid="toast-overlay"]');
+      const banner = container.querySelector('[data-testid="toast-banner"]');
+      expect(overlay?.className).toContain('fixed');
+      expect(overlay?.className).toContain('pointer-events-none');
+      expect(banner?.className).toContain('pointer-events-auto');
+      expect(banner?.getAttribute('role')).toBe('alert');
+      expect(banner?.getAttribute('data-tone')).toBe('error');
+      expect(banner?.textContent).toContain('移除白名单存储失败');
+
+      // Still visible after 4000ms (longer than 3600ms info/success timeout), dismissed after 6000ms
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000);
+      });
+      expect(container.querySelector('[data-testid="toast-banner"]')).not.toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2100);
+      });
+      expect(container.querySelector('[data-testid="toast-banner"]')).toBeNull();
+
+      // Failed local-mute removal triggers error toast
+      const unmuteBtn = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="取消本地屏蔽 @spam_bot"]',
+      );
+      await act(async () => {
+        unmuteBtn?.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('[data-testid="toast-banner"]')?.textContent).toContain(
+        '取消本地屏蔽存储失败',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
