@@ -124,6 +124,7 @@ export function SafetyEscalationSection({
               disabled={!escalation.enabled}
               value={escalation.repeatOffenderThreshold}
               aria-label="累犯触发次数"
+              aria-valuetext={`${escalation.repeatOffenderThreshold} 次`}
               onChange={(e) =>
                 void onPatch({
                   filter: {
@@ -195,13 +196,18 @@ export function SafetyEscalationSection({
           {/* Default Batch Action */}
           <div>
             <div className="mb-2 text-xs font-medium text-slate-300">队列默认批量执行方式</div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div
+              className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+              role="group"
+              aria-label="队列默认批量执行方式"
+            >
               {defaultActions.map((opt) => {
                 const selected = safety.defaultQueueAction === opt.id;
                 return (
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={selected}
                     onClick={() =>
                       void onPatch(
                         { safety: { defaultQueueAction: opt.id } },
@@ -237,6 +243,8 @@ export function SafetyEscalationSection({
                 max={SAFETY_LIMIT_BOUNDS.MIN_DELAY_SEC_CEIL}
                 step={1}
                 value={safety.minDelaySec}
+                aria-label="随机间隔下限"
+                aria-valuetext={`${safety.minDelaySec} 秒`}
                 onChange={(e) => {
                   const nextMin = Number(e.target.value);
                   void onPatch({
@@ -263,6 +271,8 @@ export function SafetyEscalationSection({
                 max={SAFETY_LIMIT_BOUNDS.MAX_DELAY_SEC_CEIL}
                 step={1}
                 value={safety.maxDelaySec}
+                aria-label="随机间隔上限"
+                aria-valuetext={`${safety.maxDelaySec} 秒`}
                 onChange={(e) =>
                   void onPatch({ safety: { maxDelaySec: Number(e.target.value) } })
                 }
@@ -283,6 +293,8 @@ export function SafetyEscalationSection({
                 max={SAFETY_LIMIT_BOUNDS.DAILY_BLOCK_LIMIT_MAX}
                 step={1}
                 value={safety.dailyBlockLimit}
+                aria-label="每日原生操作上限"
+                aria-valuetext={`${safety.dailyBlockLimit} 次`}
                 onChange={(e) =>
                   void onPatch({ safety: { dailyBlockLimit: Number(e.target.value) } })
                 }
@@ -303,6 +315,8 @@ export function SafetyEscalationSection({
                 max={SAFETY_LIMIT_BOUNDS.WINDOW_15M_LIMIT_MAX}
                 step={1}
                 value={safety.window15MinLimit}
+                aria-label="15 分钟窗口上限"
+                aria-valuetext={`${safety.window15MinLimit} 次`}
                 onChange={(e) =>
                   void onPatch({ safety: { window15MinLimit: Number(e.target.value) } })
                 }
@@ -323,6 +337,8 @@ export function SafetyEscalationSection({
                 max={SAFETY_LIMIT_BOUNDS.COOLDOWN_HOURS_MAX}
                 step={1}
                 value={safety.circuitBreakerCooldownHours}
+                aria-label="熔断冷却时长"
+                aria-valuetext={`${safety.circuitBreakerCooldownHours} 小时`}
                 onChange={(e) =>
                   void onPatch({
                     safety: { circuitBreakerCooldownHours: Number(e.target.value) },

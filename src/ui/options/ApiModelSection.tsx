@@ -160,6 +160,7 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
                 type={showKey ? 'text' : 'password'}
                 value={apiKeyDraft}
                 data-testid="input-gemini-api-key"
+                aria-label="Gemini API Key"
                 onChange={(e) => setApiKeyDraft(e.target.value)}
                 placeholder="输入 Google AI Studio Authorization Key"
                 autoComplete="off"
@@ -169,10 +170,15 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
               <button
                 type="button"
                 aria-label={showKey ? '隐藏 API Key' : '显示 API Key'}
+                aria-pressed={showKey}
                 onClick={() => setShowKey((prev) => !prev)}
                 className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-100"
               >
-                {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {showKey ? (
+                  <EyeOff className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                )}
               </button>
             </div>
 
@@ -214,6 +220,8 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
           {/* Live Test Result */}
           {testResult ? (
             <div
+              role={testResult.valid ? 'status' : 'alert'}
+              aria-live="polite"
               data-testid="api-key-test-result"
               className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs ${
                 testResult.valid
@@ -222,9 +230,9 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
               }`}
             >
               {testResult.valid ? (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
               ) : (
-                <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
               )}
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex flex-wrap items-center gap-2 font-medium">
@@ -253,13 +261,18 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
         subtitle="控制请求并发与费用估算策略"
         icon={<Sparkles className="h-4 w-4 text-amber-400" />}
       >
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+          role="group"
+          aria-label="API 配额层级"
+        >
           {tierOptions.map((opt) => {
             const selected = settings.api.apiTier === opt.id;
             return (
               <button
                 key={opt.id}
                 type="button"
+                aria-pressed={selected}
                 onClick={() => void onPatch({ api: { apiTier: opt.id } }, `已切换为 ${opt.title}`)}
                 className={`cursor-pointer rounded-xl border p-3 text-left transition ${
                   selected
@@ -287,7 +300,10 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
       >
         <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-xs font-semibold text-slate-200 select-none hover:text-slate-50">
           <div className="flex items-center gap-2">
-            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 group-open:rotate-90" />
+            <ChevronRight
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 group-open:rotate-90"
+            />
             <span>高级模型与审图参数</span>
           </div>
           <span className="xp-tabular truncate text-[11px] font-normal text-slate-400">
@@ -303,7 +319,11 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
             subtitle="用于实时信息流与回复区多维度并行打分，零输出 Token 消耗"
             icon={<Cpu className="h-4 w-4 text-[#1D9BF0]" />}
           >
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div
+              className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+              role="group"
+              aria-label="一阶段判定模型"
+            >
               {decisionModels.map((model) => {
                 const selected = settings.api.decisionModel === model.id;
                 return (
@@ -350,13 +370,18 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
             icon={<ImageIcon className="h-4 w-4 text-emerald-400" />}
           >
             <div className="space-y-3.5">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div
+                className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+                role="group"
+                aria-label="多模态审图分辨率"
+              >
                 {imageModes.map((mode) => {
                   const selected = settings.api.imageResolution === mode.id;
                   return (
                     <button
                       key={mode.id}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() =>
                         void onPatch(
                           { api: { imageResolution: mode.id } },
@@ -388,13 +413,15 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
                     超出数量的图片将被跳过以控制 Token 支出（推荐 2 张）
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5" role="group" aria-label="每条推文最多分析图片数">
                   {[1, 2, 3, 4].map((count) => {
                     const active = settings.api.maxImagesPerTweet === count;
                     return (
                       <button
                         key={count}
                         type="button"
+                        aria-pressed={active}
+                        aria-label={`最多分析 ${count} 张图片`}
                         disabled={settings.api.imageResolution === 'off'}
                         onClick={() =>
                           void onPatch(
@@ -424,13 +451,18 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
             icon={<Globe className="h-4 w-4 text-sky-400" />}
           >
             <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div
+                className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                role="group"
+                aria-label="联网核查模型"
+              >
                 {factCheckModels.map((model) => {
                   const selected = settings.api.factCheckModel === model.id;
                   return (
                     <button
                       key={model.id}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() =>
                         void onPatch(
                           { api: { factCheckModel: model.id as FactCheckModelId } },

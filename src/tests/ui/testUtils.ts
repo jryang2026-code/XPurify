@@ -514,6 +514,15 @@ export async function clickEl(el: Element | null): Promise<void> {
   await flushPromises();
 }
 
+export async function pressKey(el: Element | null, key: string): Promise<void> {
+  if (!el) throw new Error('pressKey: target element not found');
+  await act(async () => {
+    (el as HTMLElement).focus();
+    el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  await flushPromises();
+}
+
 export async function setInputValue(
   el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null,
   value: string,

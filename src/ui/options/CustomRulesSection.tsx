@@ -240,10 +240,14 @@ export function CustomRulesSection({
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
             <div className="sm:col-span-8">
-              <label className="mb-1 block text-[11px] font-medium text-slate-300">
+              <label
+                htmlFor="custom-rule-name"
+                className="mb-1 block text-[11px] font-medium text-slate-300"
+              >
                 规则名称
               </label>
               <input
+                id="custom-rule-name"
                 type="text"
                 value={name}
                 data-testid="input-rule-name"
@@ -254,10 +258,14 @@ export function CustomRulesSection({
             </div>
 
             <div className="sm:col-span-4">
-              <label className="mb-1 block text-[11px] font-medium text-slate-300">
+              <label
+                htmlFor="custom-rule-action"
+                className="mb-1 block text-[11px] font-medium text-slate-300"
+              >
                 触发动作
               </label>
               <select
+                id="custom-rule-action"
                 value={action}
                 data-testid="select-rule-action"
                 onChange={(e) => setAction(e.target.value as DimensionAction)}
@@ -270,10 +278,14 @@ export function CustomRulesSection({
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-slate-300">
+            <label
+              htmlFor="custom-rule-instruction"
+              className="mb-1 block text-[11px] font-medium text-slate-300"
+            >
               自然语言判定描述（直接编译为 noul 判定问题）
             </label>
             <textarea
+              id="custom-rule-instruction"
               rows={3}
               value={instruction}
               data-testid="input-rule-instruction"
@@ -286,17 +298,22 @@ export function CustomRulesSection({
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-800 bg-[#0B0F14]/70 px-3 py-2.5">
             <div className="min-w-[180px] flex-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-400">概率阈值</span>
+                <label htmlFor="custom-rule-threshold" className="text-slate-400">
+                  概率阈值
+                </label>
                 <span className="xp-tabular font-semibold text-sky-300">
                   {formatPercent(threshold)}
                 </span>
               </div>
               <input
+                id="custom-rule-threshold"
                 type="range"
                 min={0.5}
                 max={0.95}
                 step={0.01}
                 value={threshold}
+                aria-label="自定义规则概率阈值"
+                aria-valuetext={formatPercent(threshold)}
                 data-testid="slider-rule-threshold"
                 onChange={(e) => setThreshold(Number(e.target.value))}
                 className="xp-slider mt-1.5 w-full"
@@ -382,7 +399,7 @@ export function CustomRulesSection({
                       onClick={() => handleStartEdit(rule)}
                       className="cursor-pointer rounded-md border border-slate-700/80 bg-slate-800/70 p-1.5 text-slate-300 hover:bg-slate-700"
                     >
-                      <Edit3 className="h-3.5 w-3.5" />
+                      <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
@@ -391,7 +408,7 @@ export function CustomRulesSection({
                       onClick={() => void handleDelete(rule)}
                       className="cursor-pointer rounded-md border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 </div>

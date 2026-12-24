@@ -455,6 +455,102 @@ describe('ui-renderer & virtualizer safety', () => {
     expect(vividAdPill.classList.contains('xp-pill-calm-ad')).toBe(false);
     expect(vividAdPill.textContent).toContain('推广广告');
   });
+
+  it('supports keyboard operability (Enter/Space/Escape), ARIA roles/attributes, and focus-visible styles on timeline UI', () => {
+    const cssPath = resolve(process.cwd(), 'src/content/content.css');
+    const css = readFileSync(cssPath, 'utf8');
+    expect(css).toMatch(/\.xp-pill-bar:focus-visible\s*\{[^}]*outline:/s);
+    expect(css).toMatch(/\.xp-btn:focus-visible\s*\{[^}]*outline:/s);
+    expect(css).toMatch(/\.xp-pill-bar\.xp-pill-calm:focus-visible \.xp-pill-actions/s);
+
+    const { cell, article } = createTweetCellDom('777888', 'A11yTester');
+    const callbacks = makeCallbacks();
+    const tweet = makeSampleTweet({
+      tweetId: '777888',
+      author: {
+        userId: '777',
+        handle: 'A11yTester',
+        handleLower: 'a11ytester',
+        displayName: 'A11y Tester',
+        isBlueVerified: false,
+        viewerFollowing: false,
+        viewerFollowedBy: false,
+        viewerBlocking: false,
+        viewerMuting: false,
+      },
+    });
+    const evaluation = makeFlaggedEvaluation({ tweetId: '777888', authorHandle: 'A11yTester' });
+
+    renderTweetCell({
+      cell,
+      article,
+      tweet,
+      evaluation,
+      displayMode: 'slim_pill',
+      expanded: false,
+      factCheckState: { status: 'loading' },
+      callbacks,
+    });
+
+    // Collapsed article is hidden from assistive technology and has generated ID for aria-controls
+    expect(article.getAttribute('aria-hidden')).toBe('true');
+    expect(article.id).toBe('xp-article-777888');
+
+    const pill = cell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]')!;
+    expect(pill.getAttribute('role')).toBe('region');
+    expect(pill.getAttribute('aria-label')).toContain('@A11yTester');
+    expect(pill.tabIndex).toBe(0);
+
+    const expandBtn = pill.querySelector<HTMLButtonElement>('[data-xp-action="toggle-expand"]')!;
+    expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(expandBtn.getAttribute('aria-controls')).toBe('xp-article-777888');
+    expect(expandBtn.getAttribute('aria-label')).toContain('展开 @A11yTester');
+
+    const stageBtn = pill.querySelector<HTMLButtonElement>('[data-xp-action="stage-block"]')!;
+    expect(stageBtn.getAttribute('aria-pressed')).toBe('false');
+
+    // Keyboard Enter and Space on pill bar invoke onToggleExpand
+    pill.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(callbacks.onToggleExpand).toHaveBeenCalledWith('777888', true);
+
+    pill.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+    expect(callbacks.onToggleExpand).toHaveBeenCalledTimes(2);
+
+    // Pressing Enter on a child button should NOT double-trigger the pill bar's keydown handler
+    expandBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(callbacks.onToggleExpand).toHaveBeenCalledTimes(2);
+
+    // Fact-check card has region role, aria-live, and Escape key dismissal
+    const fcCard = cell.querySelector<HTMLElement>('[data-xp-role="fact-check-card"]')!;
+    expect(fcCard.getAttribute('role')).toBe('region');
+    expect(fcCard.getAttribute('aria-live')).toBe('polite');
+    expect(fcCard.querySelector('.xp-fc-spinner')?.getAttribute('aria-hidden')).toBe('true');
+    expect(fcCard.querySelector('[data-xp-action="fact-check-close"]')?.getAttribute('aria-label')).toBe(
+      '关闭核查卡片',
+    );
+    fcCard.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(callbacks.onDismissFactCheck).toHaveBeenCalledWith('777888');
+
+    // Expanded state removes aria-hidden and updates aria-expanded="true"
+    renderTweetCell({
+      cell,
+      article,
+      tweet,
+      evaluation,
+      displayMode: 'slim_pill',
+      expanded: true,
+      callbacks,
+    });
+    expect(article.getAttribute('aria-hidden')).toBeNull();
+    expect(
+      cell.querySelector('[data-xp-action="toggle-expand"]')?.getAttribute('aria-expanded'),
+    ).toBe('true');
+
+    // clearCellUi cleans up aria-hidden and generated article id
+    clearCellUi(cell);
+    expect(article.getAttribute('aria-hidden')).toBeNull();
+    expect(article.id).toBe('');
+  });
 });
 
 describe('dom-extractor route detection & fallback extraction', () => {

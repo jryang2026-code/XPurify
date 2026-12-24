@@ -6,6 +6,7 @@ import {
   clickEl,
   createMockSnapshot,
   installChromeMock,
+  pressKey,
   renderUi,
   setInputValue,
   type RenderedHarness,
@@ -392,5 +393,91 @@ describe('SidePanelApp', () => {
     expect(buttonLabels).not.toContain('入拉黑队列');
     expect(buttonLabels).not.toContain('联网核查');
     expect(buttonLabels).not.toContain('信任作者');
+  });
+
+  it('supports WCAG 2.2 tablist & sub-tab keyboard navigation, checkbox semantics, and aria-pressed/aria-expanded states', async () => {
+    const snapshot = createMockSnapshot();
+    installChromeMock((msg) => {
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<SidePanelApp />);
+    const { container } = harness;
+
+    const queueTab = container.querySelector<HTMLButtonElement>('[data-testid="sidepanel-tab-queue"]')!;
+    const logTab = container.querySelector<HTMLButtonElement>('[data-testid="sidepanel-tab-log"]')!;
+    const authorsTab = container.querySelector<HTMLButtonElement>('[data-testid="sidepanel-tab-authors"]')!;
+    const statsTab = container.querySelector<HTMLButtonElement>('[data-testid="sidepanel-tab-stats"]')!;
+
+    // Verify roving tabindex & tabpanel association
+    expect(queueTab.tabIndex).toBe(0);
+    expect(logTab.tabIndex).toBe(-1);
+    const panel = container.querySelector('[role="tabpanel"]');
+    expect(panel?.id).toBe(queueTab.getAttribute('aria-controls'));
+    expect(panel?.getAttribute('aria-labelledby')).toBe(queueTab.id);
+
+    // StagingQueueTab selection buttons use checkbox semantics with tri-state select-all
+    const itemCheckbox = container.querySelector<HTMLButtonElement>(
+      'button[role="checkbox"][aria-label="选择 @AiBot_Reply99"]',
+    )!;
+    const selectAllCheckbox = container.querySelector<HTMLButtonElement>('button[role="checkbox"]')!;
+    expect(itemCheckbox.getAttribute('aria-checked')).toBe('false');
+    expect(selectAllCheckbox.getAttribute('aria-checked')).toBe('false');
+    await clickEl(itemCheckbox);
+    expect(itemCheckbox.getAttribute('aria-checked')).toBe('true');
+    expect(selectAllCheckbox.getAttribute('aria-checked')).toBe('mixed');
+
+    // ArrowRight moves to Log tab and focuses it
+    await pressKey(queueTab, 'ArrowRight');
+    expect(logTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(logTab);
+    expect(
+      container.querySelector('[data-testid="log-mode-hidden"]')?.getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      container.querySelector('[data-testid="log-mode-all"]')?.getAttribute('aria-pressed'),
+    ).toBe('false');
+
+    // ArrowRight moves to Authors tab -> test sub-tablist keyboard navigation
+    await pressKey(logTab, 'ArrowRight');
+    expect(authorsTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(authorsTab);
+
+    const offendersSubTab = container.querySelector<HTMLButtonElement>(
+      '[data-testid="authors-subtab-offenders"]',
+    )!;
+    const listsSubTab = container.querySelector<HTMLButtonElement>(
+      '[data-testid="authors-subtab-lists"]',
+    )!;
+    const auditSubTab = container.querySelector<HTMLButtonElement>(
+      '[data-testid="authors-subtab-audit"]',
+    )!;
+    expect(offendersSubTab.getAttribute('aria-selected')).toBe('true');
+    expect(offendersSubTab.tabIndex).toBe(0);
+    expect(listsSubTab.tabIndex).toBe(-1);
+
+    await pressKey(offendersSubTab, 'ArrowRight');
+    expect(listsSubTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(listsSubTab);
+    expect(
+      container.querySelector('[data-testid="input-whitelist-handle"]')?.getAttribute('aria-label'),
+    ).toBe('输入要加入白名单的账号');
+
+    await pressKey(listsSubTab, 'End');
+    expect(auditSubTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(auditSubTab);
+
+    // End on top tablist jumps to Stats tab; Home returns to Queue tab
+    await pressKey(authorsTab, 'End');
+    expect(statsTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(statsTab);
+    expect(container.querySelector('[role="img"][aria-label="近7天净化数量趋势"]')).not.toBeNull();
+
+    await pressKey(statsTab, 'Home');
+    expect(queueTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(queueTab);
   });
 });

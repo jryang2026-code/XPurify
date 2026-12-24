@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -58,7 +58,10 @@ export interface ToggleSwitchProps {
   checked: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
+  id?: string;
   label?: string;
+  ariaLabelledBy?: string;
+  ariaDescribedBy?: string;
   size?: 'sm' | 'md';
   tone?: 'sky' | 'emerald' | 'amber';
   testId?: string;
@@ -68,7 +71,10 @@ export function ToggleSwitch({
   checked,
   onChange,
   disabled = false,
+  id,
   label,
+  ariaLabelledBy,
+  ariaDescribedBy,
   size = 'md',
   tone = 'sky',
   testId,
@@ -92,18 +98,22 @@ export function ToggleSwitch({
 
   return (
     <button
+      id={id}
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-labelledby={ariaLabelledBy}
+      aria-describedby={ariaDescribedBy}
       data-testid={testId}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]/60 disabled:cursor-not-allowed disabled:opacity-45 ${trackCls} ${
+      className={`relative inline-flex shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0F14] disabled:cursor-not-allowed disabled:opacity-45 ${trackCls} ${
         checked ? activeBg : 'bg-slate-700/80'
       }`}
     >
       <span
+        aria-hidden="true"
         className={`inline-block transform rounded-full bg-white shadow-sm transition-transform duration-150 ${thumbCls}`}
       />
     </button>
@@ -174,7 +184,7 @@ export function ReasonBadge({
       className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-tight ${TONE_CLASSES[resolvedTone] ?? TONE_CLASSES.slate}`}
     >
       {dimensionId === 'genuine_builder' ? (
-        <Sparkles className="h-3 w-3 shrink-0" />
+        <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
       ) : null}
       <span className="truncate">{label}</span>
       {typeof probability === 'number' ? (
@@ -220,7 +230,7 @@ export function CircuitBreakerBanner({
         className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-500/12 px-2.5 py-2 text-xs text-rose-200"
       >
         <div className="flex min-w-0 items-center gap-1.5">
-          <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" />
+          <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
           <div className="min-w-0">
             <div className="truncate font-semibold text-rose-100">风控熔断保护已触发</div>
             <div className="xp-tabular truncate text-[11px] text-rose-300/90">
@@ -248,7 +258,7 @@ export function CircuitBreakerBanner({
     >
       <div className="flex items-start justify-between gap-2.5">
         <div className="flex min-w-0 items-start gap-2">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs font-semibold text-rose-100">
@@ -275,7 +285,7 @@ export function CircuitBreakerBanner({
           onClick={onReset}
           className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/25 px-2.5 py-1.5 text-[11px] font-medium text-rose-50 transition hover:bg-rose-500/40 disabled:opacity-50"
         >
-          <RotateCcw className="h-3 w-3" />
+          <RotateCcw className="h-3 w-3" aria-hidden="true" />
           <span>手动解除熔断</span>
         </button>
       </div>
@@ -289,9 +299,12 @@ export function CircuitBreakerBanner({
 
 export function ApiKeyMissingBanner({ onOpenSettings }: { onOpenSettings: () => void }) {
   return (
-    <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+    <div
+      role="status"
+      className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+    >
       <div className="flex min-w-0 items-center gap-2">
-        <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+        <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
         <span className="truncate">尚未配置 Gemini API Key，当前仅本地规则生效</span>
       </div>
       <button
@@ -322,7 +335,10 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-700/70 bg-[#11161D]/60 px-4 py-8 text-center">
-      <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-slate-800/80 text-slate-400 ring-1 ring-slate-700/60">
+      <div
+        aria-hidden="true"
+        className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-slate-800/80 text-slate-400 ring-1 ring-slate-700/60"
+      >
         {icon}
       </div>
       <p className="text-xs font-medium text-slate-200">{title}</p>
@@ -369,14 +385,18 @@ export function ToastBanner({
     info: Info,
   }[toast.tone];
 
+  const isAssertive = toast.tone === 'error';
+
   return (
     <div
-      role="status"
+      role={isAssertive ? 'alert' : 'status'}
+      aria-live={isAssertive ? 'assertive' : 'polite'}
+      aria-atomic="true"
       data-testid="toast-banner"
       className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs shadow-lg backdrop-blur ${styles}`}
     >
       <div className="flex min-w-0 items-center gap-2">
-        <Icon className="h-3.5 w-3.5 shrink-0" />
+        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{toast.text}</span>
       </div>
       <button
@@ -385,7 +405,7 @@ export function ToastBanner({
         aria-label="关闭提示"
         className="shrink-0 cursor-pointer rounded p-0.5 opacity-75 hover:opacity-100"
       >
-        <X className="h-3.5 w-3.5" />
+        <X className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
     </div>
   );
@@ -412,6 +432,7 @@ export function SectionCard({
   className?: string;
   tone?: 'default' | 'emerald' | 'rose';
 }) {
+  const headingId = useId();
   const borderClass =
     tone === 'emerald'
       ? 'border-emerald-500/30 bg-emerald-950/15'
@@ -420,14 +441,23 @@ export function SectionCard({
         : 'border-slate-800/90 bg-[#11161D]';
 
   return (
-    <section className={`rounded-xl border p-3.5 ${borderClass} ${className}`}>
+    <section
+      aria-labelledby={title ? headingId : undefined}
+      className={`rounded-xl border p-3.5 ${borderClass} ${className}`}
+    >
       {title || rightSlot ? (
         <div className="mb-3 flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-start gap-2">
-            {icon ? <span className="mt-0.5 shrink-0">{icon}</span> : null}
+            {icon ? (
+              <span className="mt-0.5 shrink-0" aria-hidden="true">
+                {icon}
+              </span>
+            ) : null}
             <div className="min-w-0">
               {title ? (
-                <h2 className="text-xs font-semibold tracking-wide text-slate-100">{title}</h2>
+                <h2 id={headingId} className="text-xs font-semibold tracking-wide text-slate-100">
+                  {title}
+                </h2>
               ) : null}
               {subtitle ? (
                 <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">{subtitle}</p>

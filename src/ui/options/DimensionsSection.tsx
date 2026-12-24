@@ -90,6 +90,7 @@ export function DimensionsSection({ settings, onPatch }: DimensionsSectionProps)
               value={builderProtectionThreshold}
               data-testid="slider-builder-threshold"
               aria-label="干货保护阈值"
+              aria-valuetext={formatPercent(builderProtectionThreshold)}
               onChange={(e) => {
                 const val = Number(e.target.value);
                 void onPatch({
@@ -180,6 +181,7 @@ export function DimensionsSection({ settings, onPatch }: DimensionsSectionProps)
                       value={cfg.threshold}
                       data-testid={`slider-dim-${dimId}`}
                       aria-label={`${meta.labelZh} 概率阈值`}
+                      aria-valuetext={formatPercent(cfg.threshold)}
                       onChange={(e) => {
                         const val = Number(e.target.value);
                         updateDimension(dimId, { threshold: val });
@@ -190,9 +192,14 @@ export function DimensionsSection({ settings, onPatch }: DimensionsSectionProps)
 
                   <div className="sm:col-span-5">
                     <div className="mb-1 text-[11px] text-slate-400">命中触发动作</div>
-                    <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-[#11161D] p-0.5">
+                    <div
+                      role="group"
+                      aria-label={`${meta.labelZh} 命中触发动作`}
+                      className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-[#11161D] p-0.5"
+                    >
                       <button
                         type="button"
+                        aria-pressed={cfg.action === 'collapse'}
                         disabled={!cfg.enabled}
                         onClick={() =>
                           updateDimension(
@@ -211,6 +218,7 @@ export function DimensionsSection({ settings, onPatch }: DimensionsSectionProps)
                       </button>
                       <button
                         type="button"
+                        aria-pressed={cfg.action === 'stage_block'}
                         disabled={!cfg.enabled}
                         onClick={() =>
                           updateDimension(

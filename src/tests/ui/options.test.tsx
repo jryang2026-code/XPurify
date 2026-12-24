@@ -6,6 +6,7 @@ import {
   createMockSettings,
   createMockSnapshot,
   installChromeMock,
+  pressKey,
   renderUi,
   setInputValue,
   type RenderedHarness,
@@ -368,5 +369,82 @@ describe('OptionsApp (v0.4 Calm Focus 3-Tab Studio)', () => {
         .querySelector('[data-testid="drawer-advanced-dimensions"] summary')
         ?.textContent,
     ).toContain('自定义阈值');
+  });
+
+  it('supports WCAG 2.2 tablist keyboard navigation, roving tabindex, form label links, and ARIA states', async () => {
+    const settings = createMockSettings();
+    installChromeMock((msg) => {
+      if (msg.type === 'GET_SETTINGS') return { ok: true, settings };
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot: createMockSnapshot({ settings }) };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<OptionsApp />);
+    const { container } = harness;
+
+    const tablist = container.querySelector('[role="tablist"]');
+    expect(tablist).not.toBeNull();
+    expect(tablist?.getAttribute('aria-orientation')).toBe('vertical');
+
+    const strategyTab = container.querySelector<HTMLButtonElement>('[data-testid="options-nav-strategy"]')!;
+    const apiTab = container.querySelector<HTMLButtonElement>('[data-testid="options-nav-api"]')!;
+    const listsTab = container.querySelector<HTMLButtonElement>('[data-testid="options-nav-lists_data"]')!;
+
+    // Initial roving tabindex & tabpanel linkage
+    expect(strategyTab.getAttribute('role')).toBe('tab');
+    expect(strategyTab.getAttribute('aria-selected')).toBe('true');
+    expect(strategyTab.tabIndex).toBe(0);
+    expect(apiTab.tabIndex).toBe(-1);
+    expect(listsTab.tabIndex).toBe(-1);
+
+    const panel = container.querySelector('[role="tabpanel"]');
+    expect(panel?.id).toBe(strategyTab.getAttribute('aria-controls'));
+    expect(panel?.getAttribute('aria-labelledby')).toBe(strategyTab.id);
+
+    // Custom rules form labels are programmatically linked via htmlFor/id
+    expect(container.querySelector('label[for="custom-rule-name"]')).not.toBeNull();
+    expect(container.querySelector('#custom-rule-name')).not.toBeNull();
+    expect(container.querySelector('label[for="custom-rule-action"]')).not.toBeNull();
+    expect(container.querySelector('label[for="custom-rule-instruction"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="slider-rule-threshold"]')?.getAttribute('aria-valuetext'),
+    ).toBe('72%');
+
+    // ArrowDown moves to API tab and focuses it
+    await pressKey(strategyTab, 'ArrowDown');
+    expect(apiTab.getAttribute('aria-selected')).toBe('true');
+    expect(apiTab.tabIndex).toBe(0);
+    expect(strategyTab.tabIndex).toBe(-1);
+    expect(document.activeElement).toBe(apiTab);
+    expect(container.querySelector('[data-testid="options-section-api"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="input-gemini-api-key"]')?.getAttribute('aria-label'),
+    ).toBe('Gemini API Key');
+
+    // End jumps to Lists & Data tab
+    await pressKey(apiTab, 'End');
+    expect(listsTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(listsTab);
+    expect(container.querySelector('[data-testid="options-section-lists-data"]')).not.toBeNull();
+
+    // Display mode buttons expose aria-pressed
+    const displayGroup = container.querySelector('[role="group"][aria-label="隐藏推文展示模式"]');
+    expect(displayGroup?.querySelectorAll('button[aria-pressed="true"]')).toHaveLength(1);
+
+    // Safety sliders expose aria-label and aria-valuetext
+    const safetyDrawer = container.querySelector(
+      '[data-testid="drawer-advanced-safety"]',
+    ) as HTMLDetailsElement;
+    safetyDrawer.open = true;
+    const minDelaySlider = safetyDrawer.querySelector('input[aria-label="随机间隔下限"]');
+    expect(minDelaySlider).not.toBeNull();
+    expect(minDelaySlider?.getAttribute('aria-valuetext')).toContain('秒');
+
+    // Home jumps back to Strategy tab
+    await pressKey(listsTab, 'Home');
+    expect(strategyTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(strategyTab);
   });
 });

@@ -277,6 +277,9 @@ export function StagingQueueTab({
       {batchActive ? (
         <div
           data-testid="batch-progress-card"
+          role="region"
+          aria-label="批量执行进度"
+          aria-live="polite"
           className="rounded-xl border border-[#1D9BF0]/40 bg-[#11161D] p-3 shadow-sm"
         >
           <div className="flex items-center justify-between gap-2">
@@ -297,7 +300,14 @@ export function StagingQueueTab({
           </div>
 
           {/* Progress Bar */}
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+          <div
+            role="progressbar"
+            aria-label="批量执行进度"
+            aria-valuenow={progressPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800"
+          >
             <div
               className={`h-full rounded-full transition-all duration-300 ${
                 batchState.paused ? 'bg-amber-400' : 'bg-[#1D9BF0]'
@@ -377,14 +387,16 @@ export function StagingQueueTab({
         <div className="flex items-center justify-between gap-2 text-[11px]">
           <button
             type="button"
+            role="checkbox"
+            aria-checked={allSelected ? true : validSelected.length > 0 ? 'mixed' : false}
             disabled={actionableItems.length === 0}
             onClick={toggleSelectAll}
             className="inline-flex cursor-pointer items-center gap-1.5 text-slate-300 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {allSelected ? (
-              <CheckSquare className="h-3.5 w-3.5 text-[#1D9BF0]" />
+              <CheckSquare className="h-3.5 w-3.5 text-[#1D9BF0]" aria-hidden="true" />
             ) : (
-              <Square className="h-3.5 w-3.5 text-slate-500" />
+              <Square className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
             )}
             <span>
               {validSelected.length > 0
@@ -395,6 +407,7 @@ export function StagingQueueTab({
 
           <button
             type="button"
+            aria-pressed={showAllStatuses}
             onClick={() => setShowAllStatuses((prev) => !prev)}
             className="cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-200"
           >
@@ -474,14 +487,16 @@ export function StagingQueueTab({
                   {isActionable ? (
                     <button
                       type="button"
+                      role="checkbox"
+                      aria-checked={isSelected}
                       aria-label={`选择 @${item.handle}`}
                       onClick={() => toggleSelect(item.handleLower)}
                       className="mt-1 shrink-0 cursor-pointer text-slate-400 hover:text-slate-100"
                     >
                       {isSelected ? (
-                        <CheckSquare className="h-4 w-4 text-[#1D9BF0]" />
+                        <CheckSquare className="h-4 w-4 text-[#1D9BF0]" aria-hidden="true" />
                       ) : (
-                        <Square className="h-4 w-4 text-slate-600" />
+                        <Square className="h-4 w-4 text-slate-600" aria-hidden="true" />
                       )}
                     </button>
                   ) : null}
@@ -501,11 +516,12 @@ export function StagingQueueTab({
                         </span>
                         <button
                           type="button"
+                          aria-label={`在新标签页打开 @${item.handle} 的主页`}
                           onClick={() => openExternalUrl(buildProfileUrl(item.handle))}
                           className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[11px] text-slate-400 hover:text-[#1D9BF0]"
                         >
                           <span>@{item.handle}</span>
-                          <ExternalLink className="h-2.5 w-2.5" />
+                          <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
                         </button>
                       </div>
                       <span className="shrink-0 text-[10px] text-slate-500">

@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import { isCircuitBreakerActive } from '@shared/storage';
+import { handleTabListKeyDown } from '@ui/shared/a11y';
 import {
   ApiKeyMissingBanner,
   BrandMark,
@@ -25,6 +26,8 @@ import { StagingQueueTab } from './StagingQueueTab';
 import { StatsAndCostTab } from './StatsAndCostTab';
 
 export type SidePanelTabId = 'queue' | 'log' | 'authors' | 'stats';
+
+const SIDEPANEL_TAB_IDS: readonly SidePanelTabId[] = ['queue', 'log', 'authors', 'stats'];
 
 export function SidePanelApp() {
   const {
@@ -51,6 +54,7 @@ export function SidePanelApp() {
   } = useDashboard({ recentLimit: 60 });
 
   const [activeTab, setActiveTab] = useState<SidePanelTabId>('queue');
+  const tabRefs = useRef<Partial<Record<SidePanelTabId, HTMLButtonElement | null>>>({});
   const [resettingBreaker, setResettingBreaker] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -146,7 +150,10 @@ export function SidePanelApp() {
               aria-label="刷新数据"
               className="cursor-pointer rounded-lg border border-slate-800 bg-[#0B0F14] p-1.5 text-slate-400 transition hover:border-slate-700 hover:text-slate-100 disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                aria-hidden="true"
+                className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`}
+              />
             </button>
             <button
               type="button"
@@ -156,7 +163,7 @@ export function SidePanelApp() {
               data-testid="btn-sidepanel-settings"
               className="cursor-pointer rounded-lg border border-slate-800 bg-[#0B0F14] p-1.5 text-slate-400 transition hover:border-slate-700 hover:text-slate-100"
             >
-              <Settings className="h-3.5 w-3.5" />
+              <Settings aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
@@ -165,6 +172,7 @@ export function SidePanelApp() {
         <nav
           className="grid grid-cols-4 border-t border-slate-800/80 bg-[#0E1319] px-1.5"
           role="tablist"
+          aria-orientation="horizontal"
           aria-label="侧边栏功能切换"
         >
           {tabs.map((tab) => {
@@ -173,17 +181,33 @@ export function SidePanelApp() {
             return (
               <button
                 key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[tab.id] = el;
+                }}
+                id={`sidepanel-tab-${tab.id}`}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-controls={`sidepanel-panel-${tab.id}`}
+                tabIndex={active ? 0 : -1}
                 data-testid={`sidepanel-tab-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(event) => {
+                  handleTabListKeyDown({
+                    event,
+                    ids: SIDEPANEL_TAB_IDS,
+                    activeId: activeTab,
+                    orientation: 'horizontal',
+                    onSelect: setActiveTab,
+                    focusTab: (nextId) => tabRefs.current[nextId]?.focus(),
+                  });
+                }}
                 className={`relative flex cursor-pointer flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition ${
                   active ? 'text-[#1D9BF0]' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <div className="relative flex items-center gap-1">
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                   {typeof tab.badge === 'number' && tab.badge > 0 ? (
                     <span
                       className={`xp-tabular rounded-full px-1.5 py-0 text-[10px] font-semibold leading-tight ${
@@ -227,15 +251,24 @@ export function SidePanelApp() {
 
         {/* Loading / Error / Tab Views */}
         {loading && !snapshot ? (
-          <div className="space-y-2.5" data-testid="sidepanel-loading">
+          <div
+            className="space-y-2.5"
+            data-testid="sidepanel-loading"
+            role="status"
+            aria-busy="true"
+            aria-label="正在加载控制台数据"
+          >
             <div className="h-12 animate-pulse rounded-xl bg-slate-800/50" />
             <div className="h-24 animate-pulse rounded-xl bg-slate-800/50" />
             <div className="h-24 animate-pulse rounded-xl bg-slate-800/50" />
           </div>
         ) : error && !snapshot ? (
-          <div className="rounded-xl border border-rose-500/35 bg-rose-950/35 p-4 text-xs text-rose-200">
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-500/35 bg-rose-950/35 p-4 text-xs text-rose-200"
+          >
             <div className="flex items-center gap-2 font-semibold text-rose-100">
-              <AlertCircle className="h-4 w-4 text-rose-400" />
+              <AlertCircle className="h-4 w-4 text-rose-400" aria-hidden="true" />
               <span>无法加载净化控制台</span>
             </div>
             <p className="mt-1.5 text-[11px] text-rose-200/80">{error}</p>
@@ -248,7 +281,11 @@ export function SidePanelApp() {
             </button>
           </div>
         ) : snapshot && settings ? (
-          <>
+          <div
+            id={`sidepanel-panel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`sidepanel-tab-${activeTab}`}
+          >
             {activeTab === 'queue' ? (
               <StagingQueueTab
                 items={snapshot.stagingQueue}
@@ -299,7 +336,7 @@ export function SidePanelApp() {
                 recentHidden={snapshot.recentHidden}
               />
             ) : null}
-          </>
+          </div>
         ) : null}
       </main>
     </div>

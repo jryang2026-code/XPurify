@@ -15,6 +15,7 @@ import type {
   DeepPartial,
   ExtensionSettings,
 } from '@shared/types';
+import { handleTabListKeyDown } from '@ui/shared/a11y';
 import {
   BrandMark,
   ToastBanner,
@@ -39,8 +40,11 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: 'lists_data', label: '名单与数据', desc: '扫描范围 · 名单 · 导入/导出 · 风控', icon: Database },
 ];
 
+const NAV_IDS: readonly OptionsSectionId[] = NAV_ITEMS.map((item) => item.id);
+
 export function OptionsApp() {
   const [activeSection, setActiveSection] = useState<OptionsSectionId>('strategy');
+  const tabRefs = useRef<Partial<Record<OptionsSectionId, HTMLButtonElement | null>>>({});
   const [settings, setSettings] = useState<ExtensionSettings | null>(null);
   const [circuitBreaker, setCircuitBreaker] = useState<CircuitBreakerState>(
     DEFAULT_CIRCUIT_BREAKER_STATE,
@@ -189,34 +193,60 @@ export function OptionsApp() {
             ) : null}
           </div>
 
-          <nav className="mt-4 space-y-1.5" aria-label="设置分类导航">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-testid={`options-nav-${item.id}`}
-                  onClick={() => setActiveSection(item.id)}
-                  className={`flex w-full cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
-                    active
-                      ? 'border-[#1D9BF0]/45 bg-[#1D9BF0]/12 text-slate-50'
-                      : 'border-transparent text-slate-400 hover:bg-slate-800/45 hover:text-slate-200'
-                  }`}
-                >
-                  <Icon
-                    className={`mt-0.5 h-4 w-4 shrink-0 ${
-                      active ? 'text-[#1D9BF0]' : 'text-slate-500'
+          <nav className="mt-4" aria-label="设置分类导航">
+            <div
+              role="tablist"
+              aria-label="设置分类"
+              aria-orientation="vertical"
+              className="space-y-1.5"
+            >
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    ref={(el) => {
+                      tabRefs.current[item.id] = el;
+                    }}
+                    id={`options-tab-${item.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls={`options-panel-${item.id}`}
+                    tabIndex={active ? 0 : -1}
+                    data-testid={`options-nav-${item.id}`}
+                    onClick={() => setActiveSection(item.id)}
+                    onKeyDown={(event) => {
+                      handleTabListKeyDown({
+                        event,
+                        ids: NAV_IDS,
+                        activeId: activeSection,
+                        orientation: 'both',
+                        onSelect: setActiveSection,
+                        focusTab: (nextId) => tabRefs.current[nextId]?.focus(),
+                      });
+                    }}
+                    className={`flex w-full cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
+                      active
+                        ? 'border-[#1D9BF0]/45 bg-[#1D9BF0]/12 text-slate-50'
+                        : 'border-transparent text-slate-400 hover:bg-slate-800/45 hover:text-slate-200'
                     }`}
-                  />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold">{item.label}</div>
-                    <div className="truncate text-[10px] text-slate-500">{item.desc}</div>
-                  </div>
-                </button>
-              );
-            })}
+                  >
+                    <Icon
+                      aria-hidden="true"
+                      className={`mt-0.5 h-4 w-4 shrink-0 ${
+                        active ? 'text-[#1D9BF0]' : 'text-slate-500'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold">{item.label}</div>
+                      <div className="truncate text-[10px] text-slate-500">{item.desc}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </nav>
 
           <div className="mt-6 hidden rounded-xl border border-slate-800/80 bg-[#11161D] p-3 text-[11px] text-slate-400 md:block">
@@ -239,7 +269,7 @@ export function OptionsApp() {
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-400">{activeMeta?.desc}</p>
               </div>
-              <div className="text-[11px] text-slate-400">
+              <div className="text-[11px] text-slate-400" role="status" aria-live="polite">
                 {saving ? (
                   <span className="text-[#1D9BF0]">正在保存变更...</span>
                 ) : settings ? (
@@ -252,14 +282,23 @@ export function OptionsApp() {
             <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
 
             {loading && !settings ? (
-              <div className="space-y-3" data-testid="options-loading">
+              <div
+                className="space-y-3"
+                data-testid="options-loading"
+                role="status"
+                aria-busy="true"
+                aria-label="正在加载配置"
+              >
                 <div className="h-32 animate-pulse rounded-xl bg-slate-800/50" />
                 <div className="h-44 animate-pulse rounded-xl bg-slate-800/50" />
               </div>
             ) : error && !settings ? (
-              <div className="rounded-xl border border-rose-500/35 bg-rose-950/35 p-4 text-xs text-rose-200">
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-500/35 bg-rose-950/35 p-4 text-xs text-rose-200"
+              >
                 <div className="flex items-center gap-2 font-semibold text-rose-100">
-                  <AlertCircle className="h-4 w-4 text-rose-400" />
+                  <AlertCircle className="h-4 w-4 text-rose-400" aria-hidden="true" />
                   <span>加载配置失败</span>
                 </div>
                 <p className="mt-1 text-rose-200/80">{error}</p>
@@ -272,7 +311,11 @@ export function OptionsApp() {
                 </button>
               </div>
             ) : settings ? (
-              <>
+              <div
+                id={`options-panel-${activeSection}`}
+                role="tabpanel"
+                aria-labelledby={`options-tab-${activeSection}`}
+              >
                 {activeSection === 'strategy' ? (
                   <StrategySection
                     settings={settings}
@@ -299,7 +342,7 @@ export function OptionsApp() {
                     onNotify={notify}
                   />
                 ) : null}
-              </>
+              </div>
             ) : null}
           </div>
         </main>

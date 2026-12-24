@@ -127,7 +127,10 @@ export function ListsAndDataSection({
       >
         <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-xs font-semibold text-slate-200 select-none hover:text-slate-50">
           <div className="flex items-center gap-2">
-            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 group-open:rotate-90" />
+            <ChevronRight
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 group-open:rotate-90"
+            />
             <span>高级：账号风控限流与累犯参数</span>
           </div>
           <span className="xp-tabular shrink-0 text-[11px] font-normal text-slate-400">

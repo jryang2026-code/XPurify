@@ -185,7 +185,11 @@ export function StatsAndCostTab({
                 图片输入：{formatTokens(todayStats.imageInputTokens)} tok
               </span>
             </div>
-            <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              role="img"
+              aria-label={`文本输入占 ${textSharePct}%，图片输入占 ${imageSharePct}%`}
+              className="flex h-2 w-full overflow-hidden rounded-full bg-slate-800"
+            >
               <div
                 className="h-full bg-[#1D9BF0]"
                 style={{ width: `${textSharePct}%` }}
@@ -231,7 +235,11 @@ export function StatsAndCostTab({
         }
       >
         {/* Mini Bar Chart */}
-        <div className="flex h-24 items-end gap-1.5 pt-2" aria-label="近7天净化数量趋势">
+        <div
+          role="img"
+          className="flex h-24 items-end gap-1.5 pt-2"
+          aria-label="近7天净化数量趋势"
+        >
           {sevenDaySeries.map((day) => {
             const pct = Math.max(6, Math.round((day.hiddenTweets / maxDailyHidden) * 100));
             const shortDate = day.date.slice(5);

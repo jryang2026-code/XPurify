@@ -270,11 +270,15 @@ function createActionButton(
   title: string,
   onClick: (btn: HTMLButtonElement) => void,
   leadingIcon?: LeadingIconKind,
+  ariaLabel?: string,
 ): HTMLButtonElement {
   const btn = doc.createElement('button');
   btn.type = 'button';
   btn.className = `xp-btn ${className}`;
   btn.title = title;
+  if (ariaLabel) {
+    btn.setAttribute('aria-label', ariaLabel);
+  }
   if (leadingIcon === 'search') {
     btn.appendChild(createSearchSvg(doc));
     const span = doc.createElement('span');
@@ -305,6 +309,11 @@ export function clearCellUi(cell: HTMLElement): void {
   );
   for (const article of articles) {
     article.classList.remove(...XP_ARTICLE_CLASSES);
+    article.removeAttribute('aria-hidden');
+    if (article.dataset.xpGeneratedId === 'true') {
+      article.removeAttribute('id');
+      delete article.dataset.xpGeneratedId;
+    }
     delete article.dataset.xpState;
   }
   delete cell.dataset.xpState;
@@ -364,6 +373,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
     node.remove();
   }
   article.classList.remove(...XP_ARTICLE_CLASSES);
+  article.removeAttribute('aria-hidden');
 
   const isFlagged =
     evaluation !== undefined &&
@@ -380,10 +390,12 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
     if (!expanded) {
       if (displayMode === 'slim_pill') {
         article.classList.add('xp-article-collapsed');
+        article.setAttribute('aria-hidden', 'true');
       } else if (displayMode === 'blur_tag') {
         article.classList.add('xp-article-blurred');
       } else if (displayMode === 'full_hide') {
         article.classList.add('xp-article-full-hide');
+        article.setAttribute('aria-hidden', 'true');
       }
     }
 
@@ -393,9 +405,18 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
       hairline.setAttribute(XP_UI_ATTR, 'true');
       hairline.className = 'xp-full-hide-line';
       hairline.dataset.xpRole = 'full-hide-line';
-      hairline.title = `XPurify 已收起 @${tweet.author.handle}（${formatReasonLabel(evaluation)}）`;
+      const label = `XPurify 已收起 @${tweet.author.handle}（${formatReasonLabel(evaluation)}）`;
+      hairline.title = label;
+      hairline.setAttribute('role', 'note');
+      hairline.setAttribute('aria-label', label);
       cell.insertBefore(hairline, cell.firstChild);
     } else {
+      let articleId = article.id;
+      if (!articleId) {
+        articleId = `xp-article-${tweet.tweetId}`;
+        article.id = articleId;
+        article.dataset.xpGeneratedId = 'true';
+      }
       const pill = buildCollapsedPillBar(
         doc,
         tweet,
@@ -404,6 +425,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
         expanded,
         calmPillStyle,
         isStaged,
+        articleId,
         callbacks,
       );
       cell.insertBefore(pill, cell.firstChild);
@@ -439,6 +461,7 @@ function buildCollapsedPillBar(
   expanded: boolean,
   calmPillStyle: boolean,
   isStaged: boolean,
+  articleId: string,
   callbacks: TweetUiCallbacks,
 ): HTMLElement {
   const isPromotedAd = evaluation.source === 'promoted_ad';
@@ -457,9 +480,21 @@ function buildCollapsedPillBar(
   bar.className = classes.join(' ');
 
   // Preserve full diagnostic reason + probability in hover tooltip even in Calm mode
-  bar.title = isPromotedAd
+  const pillLabel = isPromotedAd
     ? `XPurify 已本地折叠推广广告（$0 成本）· @${tweet.author.handle}`
     : `XPurify 已折叠：${fullReason}${evaluation.escalatedAuthor ? '（累犯已升格）' : ''} · @${tweet.author.handle}`;
+  bar.title = pillLabel;
+  bar.setAttribute('role', 'region');
+  bar.setAttribute('aria-label', pillLabel);
+  bar.tabIndex = 0;
+  bar.addEventListener('keydown', (e) => {
+    if (e.target !== bar) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      callbacks.onToggleExpand(tweet.tweetId, !expanded);
+    }
+  });
 
   // Left section: Shield + Reason Label + @handle
   const left = doc.createElement('div');
@@ -513,6 +548,8 @@ function buildCollapsedPillBar(
   // Right section: Micro-buttons
   const actions = doc.createElement('div');
   actions.className = 'xp-pill-actions';
+  actions.setAttribute('role', 'group');
+  actions.setAttribute('aria-label', '折叠推文操作');
 
   const expandBtn = createActionButton(
     doc,
@@ -520,8 +557,12 @@ function buildCollapsedPillBar(
     'xp-btn-ghost',
     expanded ? '重新折叠此推文' : '临时展开查看原文',
     () => callbacks.onToggleExpand(tweet.tweetId, !expanded),
+    undefined,
+    expanded ? `收起 @${tweet.author.handle} 的推文` : `展开 @${tweet.author.handle} 的推文`,
   );
   expandBtn.dataset.xpAction = 'toggle-expand';
+  expandBtn.setAttribute('aria-expanded', String(expanded));
+  expandBtn.setAttribute('aria-controls', articleId);
   actions.appendChild(expandBtn);
 
   // Promoted ads ($0 local collapse): ONLY render [展开/收起] — never offer Trust/Block/Fact-Check
@@ -536,6 +577,8 @@ function buildCollapsedPillBar(
         btn.disabled = true;
         callbacks.onTrustAuthor(tweet);
       },
+      undefined,
+      `信任 @${tweet.author.handle} 并加入白名单`,
     );
     trustBtn.dataset.xpAction = 'trust';
     actions.appendChild(trustBtn);
@@ -550,10 +593,16 @@ function buildCollapsedPillBar(
       (btn) => {
         btn.textContent = '已入队';
         btn.classList.add('xp-btn-staged');
+        btn.setAttribute('aria-pressed', 'true');
         callbacks.onStageAuthor(tweet, evaluation);
       },
+      undefined,
+      isStaged
+        ? `@${tweet.author.handle} 已在待拉黑队列中`
+        : `将 @${tweet.author.handle} 加入待拉黑队列`,
     );
     stageBtn.dataset.xpAction = 'stage-block';
+    stageBtn.setAttribute('aria-pressed', String(isStaged));
     actions.appendChild(stageBtn);
 
     const factCheckBtn = createActionButton(
@@ -563,6 +612,7 @@ function buildCollapsedPillBar(
       '使用 Gemini Search Grounding 联网核查此推文技术声明',
       () => callbacks.onFactCheck(tweet, false),
       'search',
+      `联网核查 @${tweet.author.handle} 的推文`,
     );
     factCheckBtn.dataset.xpAction = 'fact-check';
     actions.appendChild(factCheckBtn);
@@ -607,6 +657,8 @@ function buildHoverActionBar(
 
   const controls = doc.createElement('div');
   controls.className = 'xp-hover-controls';
+  controls.setAttribute('role', 'group');
+  controls.setAttribute('aria-label', `针对 @${tweet.author.handle} 的 XPurify 快捷操作`);
 
   const fcBtn = createActionButton(
     doc,
@@ -615,6 +667,7 @@ function buildHoverActionBar(
     '联网核查此推文的技术声明与发布时间线',
     () => callbacks.onFactCheck(tweet, false),
     'search',
+    `联网核查 @${tweet.author.handle} 的推文`,
   );
   fcBtn.dataset.xpAction = 'fact-check';
   controls.appendChild(fcBtn);
@@ -629,6 +682,8 @@ function buildHoverActionBar(
       btn.disabled = true;
       callbacks.onLocalMuteAuthor(tweet);
     },
+    undefined,
+    `本地屏蔽 @${tweet.author.handle}`,
   );
   muteBtn.dataset.xpAction = 'local-mute';
   controls.appendChild(muteBtn);
@@ -644,6 +699,8 @@ function buildHoverActionBar(
         btn.disabled = true;
         callbacks.onToggleFollowingOverride?.(tweet, true);
       },
+      undefined,
+      `对已关注账号 @${tweet.author.handle} 开启 AI 净化`,
     );
     unprotectBtn.dataset.xpAction = 'unprotect-following';
     controls.appendChild(unprotectBtn);
@@ -658,6 +715,8 @@ function buildHoverActionBar(
         btn.disabled = true;
         callbacks.onTrustAuthor(tweet);
       },
+      undefined,
+      `信任 @${tweet.author.handle} 并加入白名单`,
     );
     trustBtn.dataset.xpAction = 'trust';
     controls.appendChild(trustBtn);
@@ -677,7 +736,17 @@ function buildFactCheckCard(
   card.setAttribute(XP_UI_ATTR, 'true');
   card.dataset.xpRole = 'fact-check-card';
   card.className = 'xp-fact-check-card';
+  card.setAttribute('role', 'region');
+  card.setAttribute('aria-label', `@${tweet.author.handle} 推文联网核查结果`);
+  card.setAttribute('aria-live', 'polite');
   card.addEventListener('click', (e) => e.stopPropagation());
+  card.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      callbacks.onDismissFactCheck(tweet.tweetId);
+    }
+  });
 
   // Header row
   const header = doc.createElement('div');
@@ -689,6 +758,7 @@ function buildFactCheckCard(
   if (state.status === 'loading') {
     const dot = doc.createElement('span');
     dot.className = 'xp-fc-spinner';
+    dot.setAttribute('aria-hidden', 'true');
     titleGroup.appendChild(dot);
 
     const text = doc.createElement('span');
@@ -727,6 +797,8 @@ function buildFactCheckCard(
       'xp-btn-ghost',
       '忽略缓存重新发起联网核查',
       () => callbacks.onFactCheck(tweet, true),
+      undefined,
+      '重新联网核查此推文',
     );
     retryBtn.dataset.xpAction = 'fact-check-refresh';
     headerActions.appendChild(retryBtn);
@@ -738,6 +810,8 @@ function buildFactCheckCard(
     'xp-btn-close',
     '关闭核查卡片',
     () => callbacks.onDismissFactCheck(tweet.tweetId),
+    undefined,
+    '关闭核查卡片',
   );
   closeBtn.dataset.xpAction = 'fact-check-close';
   headerActions.appendChild(closeBtn);

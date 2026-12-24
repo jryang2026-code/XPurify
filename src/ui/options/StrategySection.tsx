@@ -88,7 +88,11 @@ export function StrategySection({ settings, onPatch, onNotify }: StrategySection
           ) : null
         }
       >
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <div
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+          role="group"
+          aria-label="一键净化强度选择"
+        >
           {PRESET_CARDS.map(({ id, emoji }) => {
             const cfg = INTENSITY_PRESET_CONFIGS[id];
             const selected = intensityPreset === id;
@@ -259,7 +263,10 @@ export function StrategySection({ settings, onPatch, onNotify }: StrategySection
       >
         <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-xs font-semibold text-slate-200 select-none hover:text-slate-50">
           <div className="flex items-center gap-2">
-            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 group-open:rotate-90" />
+            <ChevronRight
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 group-open:rotate-90"
+            />
             <span>高级：微调 6 维度概率阈值与 Builder 干货保护</span>
           </div>
           <span className="xp-tabular shrink-0 text-[11px] font-normal text-slate-400">

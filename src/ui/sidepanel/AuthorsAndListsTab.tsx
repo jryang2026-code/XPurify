@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import {
   ClipboardList,
   Eye,
@@ -22,6 +22,7 @@ import type {
   ExtensionSettings,
   StageAuthorInput,
 } from '@shared/types';
+import { handleTabListKeyDown } from '@ui/shared/a11y';
 import { AuthorAvatar, EmptyState, SectionCard } from '@ui/shared/components';
 import { formatClockTime, formatRelativeTime } from '@ui/shared/runtime';
 import type { MutationOutcome } from '@ui/shared/useDashboard';
@@ -40,6 +41,8 @@ interface AuthorsAndListsTabProps {
 }
 
 type SubView = 'offenders' | 'lists' | 'audit';
+
+const SUB_VIEW_IDS: readonly SubView[] = ['offenders', 'lists', 'audit'];
 
 const AUDIT_ACTION_LABELS: Record<AuditActionType, { label: string; tone: string }> = {
   native_block: { label: '原生拉黑', tone: 'text-rose-300 bg-rose-500/15 border-rose-500/30' },
@@ -75,6 +78,7 @@ export function AuthorsAndListsTab({
   onNotify,
 }: AuthorsAndListsTabProps) {
   const [subView, setSubView] = useState<SubView>('offenders');
+  const subTabRefs = useRef<Partial<Record<SubView, HTMLButtonElement | null>>>({});
   const [whitelistInput, setWhitelistInput] = useState('');
   const [localMuteInput, setLocalMuteInput] = useState('');
   const [overrideInput, setOverrideInput] = useState('');
@@ -143,7 +147,12 @@ export function AuthorsAndListsTab({
   return (
     <div className="space-y-3" data-testid="tab-authors-lists">
       {/* Sub-view switcher */}
-      <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-800/90 bg-[#11161D] p-1">
+      <div
+        role="tablist"
+        aria-orientation="horizontal"
+        aria-label="作者与名单子视图"
+        className="grid grid-cols-3 gap-1 rounded-xl border border-slate-800/90 bg-[#11161D] p-1"
+      >
         {[
           { id: 'offenders' as const, label: '高频累犯', count: repeatOffenders.length },
           { id: 'lists' as const, label: '白名单 & 屏蔽', count: undefined },
@@ -153,8 +162,27 @@ export function AuthorsAndListsTab({
           return (
             <button
               key={item.id}
+              ref={(el) => {
+                subTabRefs.current[item.id] = el;
+              }}
+              id={`authors-subtab-${item.id}`}
               type="button"
+              role="tab"
+              aria-selected={active}
+              aria-controls={`authors-subpanel-${item.id}`}
+              tabIndex={active ? 0 : -1}
+              data-testid={`authors-subtab-${item.id}`}
               onClick={() => setSubView(item.id)}
+              onKeyDown={(event) => {
+                handleTabListKeyDown({
+                  event,
+                  ids: SUB_VIEW_IDS,
+                  activeId: subView,
+                  orientation: 'horizontal',
+                  onSelect: setSubView,
+                  focusTab: (nextId) => subTabRefs.current[nextId]?.focus(),
+                });
+              }}
               className={`cursor-pointer rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
                 active
                   ? 'bg-[#1D9BF0]/20 text-sky-200 ring-1 ring-[#1D9BF0]/40'
@@ -169,6 +197,12 @@ export function AuthorsAndListsTab({
           );
         })}
       </div>
+
+      <div
+        id={`authors-subpanel-${subView}`}
+        role="tabpanel"
+        aria-labelledby={`authors-subtab-${subView}`}
+      >
 
       {/* Sub-view 1: Top Repeat Offenders */}
       {subView === 'offenders' ? (
@@ -354,6 +388,7 @@ export function AuthorsAndListsTab({
               <input
                 type="text"
                 value={whitelistInput}
+                aria-label="输入要加入白名单的账号"
                 data-testid="input-whitelist-handle"
                 onChange={(e) => setWhitelistInput(e.target.value)}
                 placeholder="输入 @handle，例如 alice_dev"
@@ -406,6 +441,7 @@ export function AuthorsAndListsTab({
               <input
                 type="text"
                 value={localMuteInput}
+                aria-label="输入要本地屏蔽的账号"
                 onChange={(e) => setLocalMuteInput(e.target.value)}
                 placeholder="输入 @handle 加入本地屏蔽"
                 className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0]/60 focus:outline-none"
@@ -456,6 +492,7 @@ export function AuthorsAndListsTab({
               <input
                 type="text"
                 value={overrideInput}
+                aria-label="输入已关注但允许过滤的账号"
                 onChange={(e) => setOverrideInput(e.target.value)}
                 placeholder="输入已关注但需过滤的 @handle"
                 className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-500/60 focus:outline-none"
@@ -557,6 +594,7 @@ export function AuthorsAndListsTab({
           </div>
         )
       ) : null}
+      </div>
     </div>
   );
 }

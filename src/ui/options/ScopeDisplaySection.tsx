@@ -63,6 +63,7 @@ function HandleListEditor({
         <input
           type="text"
           value={draft}
+          aria-label={title}
           onChange={(e) => setDraft(e.target.value)}
           placeholder={placeholder}
           className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#11161D] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
@@ -197,7 +198,11 @@ export function ScopeDisplaySection({ settings, onPatch }: ScopeDisplaySectionPr
         subtitle="零 DOM 删除设计，保持 X 虚拟滚动定位丝滑不跳动"
         icon={<Eye className="h-4 w-4 text-sky-400" />}
       >
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <div
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+          role="group"
+          aria-label="隐藏推文展示模式"
+        >
           {DISPLAY_MODES.map((mode) => {
             const info = DISPLAY_MODE_LABELS_ZH[mode];
             const selected = displayMode === mode;
@@ -210,6 +215,7 @@ export function ScopeDisplaySection({ settings, onPatch }: ScopeDisplaySectionPr
               <button
                 key={mode}
                 type="button"
+                aria-pressed={selected}
                 onClick={() =>
                   void onPatch({ filter: { displayMode: mode } }, `显示模式已切换为：${titleMap[mode]}`)
                 }

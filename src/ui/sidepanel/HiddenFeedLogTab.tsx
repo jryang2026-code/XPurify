@@ -269,6 +269,7 @@ export function HiddenFeedLogTab({
         <button
           type="button"
           data-testid="log-mode-hidden"
+          aria-pressed={viewMode === 'hidden'}
           onClick={() => setViewMode('hidden')}
           className={`xp-tabular cursor-pointer rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
             viewMode === 'hidden'
@@ -281,6 +282,7 @@ export function HiddenFeedLogTab({
         <button
           type="button"
           data-testid="log-mode-all"
+          aria-pressed={viewMode === 'all'}
           onClick={() => setViewMode('all')}
           className={`xp-tabular cursor-pointer rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
             viewMode === 'all'
@@ -300,6 +302,7 @@ export function HiddenFeedLogTab({
             <button
               key={chip.id}
               type="button"
+              aria-pressed={active}
               onClick={() => setActiveFilter(chip.id)}
               className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                 active
@@ -487,10 +490,11 @@ export function HiddenFeedLogTab({
                 {/* Concise Error Diagnostic Note */}
                 {ev.errorMessage ? (
                   <div
+                    role="alert"
                     data-testid={`eval-error-${ev.tweetId}`}
                     className="flex items-start gap-1.5 rounded-lg border border-rose-500/35 bg-rose-950/35 px-2.5 py-1.5 text-[11px] text-rose-200"
                   >
-                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
+                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" aria-hidden="true" />
                     <span className="break-words">判定异常：{ev.errorMessage}</span>
                   </div>
                 ) : null}
@@ -512,6 +516,8 @@ export function HiddenFeedLogTab({
                       >
                         <button
                           type="button"
+                          aria-expanded={isFcExpanded}
+                          aria-controls={`fc-panel-${ev.tweetId}`}
                           onClick={() =>
                             setExpandedFc((prev) => ({ ...prev, [ev.tweetId]: !isFcExpanded }))
                           }
@@ -519,9 +525,9 @@ export function HiddenFeedLogTab({
                         >
                           <div className="flex items-center gap-1.5">
                             {isFcError ? (
-                              <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
+                              <AlertTriangle className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
                             ) : (
-                              <Sparkles className="h-3.5 w-3.5 text-[#1D9BF0]" />
+                              <Sparkles className="h-3.5 w-3.5 text-[#1D9BF0]" aria-hidden="true" />
                             )}
                             <span
                               className={`font-semibold ${
@@ -541,14 +547,15 @@ export function HiddenFeedLogTab({
                             ) : null}
                           </div>
                           {isFcExpanded ? (
-                            <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                            <ChevronUp className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                           ) : (
-                            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                            <ChevronDown className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                           )}
                         </button>
 
                         {isFcExpanded ? (
                           <div
+                            id={`fc-panel-${ev.tweetId}`}
                             className={`mt-2 space-y-2 border-t pt-2 ${
                               isFcError ? 'border-rose-500/25' : 'border-slate-800/80'
                             }`}

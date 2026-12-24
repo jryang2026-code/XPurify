@@ -176,6 +176,8 @@ export function DataMaintenanceSection({
               ref={fileInputRef}
               type="file"
               accept=".json,application/json"
+              aria-label="选择 JSON 配置文件"
+              tabIndex={-1}
               onChange={(e) => void handleFileChange(e)}
               className="hidden"
             />
@@ -194,6 +196,7 @@ export function DataMaintenanceSection({
             <textarea
               rows={4}
               value={importText}
+              aria-label="粘贴 JSON 配置内容"
               data-testid="textarea-import-json"
               onChange={(e) => setImportText(e.target.value)}
               placeholder='或直接粘贴 JSON 配置内容，例如 {"app":"xpurify","settings":{...}}'
@@ -281,7 +284,7 @@ export function DataMaintenanceSection({
                   <span>清除全部数据</span>
                 </button>
               ) : (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2" role="group" aria-label="确认清除全部数据">
                   <button
                     type="button"
                     onClick={() => setConfirmResetAll(false)}
