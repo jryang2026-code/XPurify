@@ -7,6 +7,7 @@
 // prioritizes viewport tweets via IntersectionObserver + rAF MutationObserver.
 // ============================================================================
 
+import { isAllowedTweetMediaUrl } from '@shared/media-url';
 import type {
   MediaKind,
   NormalizedAuthor,
@@ -351,7 +352,7 @@ function extractMediaFromDom(root: Element): TweetMedia[] {
   const seen = new Set<string>();
 
   const pushMedia = (url: string, kind: MediaKind, altText?: string): void => {
-    if (!url || seen.has(url)) return;
+    if (!url || !isAllowedTweetMediaUrl(url) || seen.has(url)) return;
     seen.add(url);
     media.push({
       id: `dom_media_${media.length}`,
@@ -362,12 +363,13 @@ function extractMediaFromDom(root: Element): TweetMedia[] {
     });
   };
 
-  // Photos & video thumbnails served via pbs.twimg.com (exclude avatars & nested quoted tweets)
-  const imgs = root.querySelectorAll<HTMLImageElement>('img[src*="pbs.twimg.com/"]');
+  // Photos & video thumbnails served via allowed X media CDN hosts (exclude avatars & nested quoted tweets)
+  const imgs = root.querySelectorAll<HTMLImageElement>('img[src]');
   for (const img of imgs) {
     if (img.closest('[data-testid="Tweet-User-Avatar"]')) continue;
     if (isInsideNestedQuoteArticle(img, root)) continue;
     const src = img.getAttribute('src') ?? '';
+    if (!isAllowedTweetMediaUrl(src)) continue;
     if (src.includes('/profile_images/') || src.includes('/emoji/')) continue;
 
     if (src.includes('/media/')) {
@@ -384,7 +386,7 @@ function extractMediaFromDom(root: Element): TweetMedia[] {
   for (const video of videos) {
     if (isInsideNestedQuoteArticle(video, root)) continue;
     const poster = video.getAttribute('poster') ?? '';
-    if (poster.startsWith('https://')) {
+    if (isAllowedTweetMediaUrl(poster)) {
       pushMedia(poster, 'video_poster');
     }
   }

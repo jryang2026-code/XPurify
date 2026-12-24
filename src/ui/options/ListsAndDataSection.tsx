@@ -105,6 +105,7 @@ export function ListsAndDataSection({
 
       {/* Data Export / Import & Cache Maintenance */}
       <DataMaintenanceSection
+        settings={settings}
         onSettingsReplaced={onSettingsReplaced}
         onPatch={onPatch}
         onNotify={onNotify}

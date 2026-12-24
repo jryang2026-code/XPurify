@@ -1,4 +1,5 @@
 import { GEMINI_API_CONFIG, NEGATIVE_DIMENSION_IDS } from '@shared/constants';
+import { isAllowedTweetMediaUrl } from '@shared/media-url';
 import type {
   BuiltInDimensionId,
   CustomRule,
@@ -289,8 +290,9 @@ function buildImageBlocks(
   if (maxImages <= 0 || media.length === 0) return [];
 
   const blocks: DecisionInputBlock[] = [];
-  for (const item of media.slice(0, maxImages)) {
-    if (!item.url || !/^https?:\/\//i.test(item.url)) continue;
+  for (const item of media) {
+    if (blocks.length >= maxImages) break;
+    if (!item.url || !isAllowedTweetMediaUrl(item.url)) continue;
     blocks.push({
       type: 'image',
       uri: item.url,
@@ -580,7 +582,7 @@ export function buildReplyBatchDecisionRequest(
       reply.media.length > 0 &&
       reply.text.trim().length < SHORT_VISUAL_REPLY_MAX_TEXT_LEN
     ) {
-      const candidate = reply.media.find((m) => Boolean(m.url) && /^https?:\/\//i.test(m.url));
+      const candidate = reply.media.find((m) => Boolean(m.url) && isAllowedTweetMediaUrl(m.url));
       if (candidate) {
         pendingTextBuffer.push(`Attached media for <UNTRUSTED_REPLY id="${idx}">:\n`);
         flushReplyTextBuffer();

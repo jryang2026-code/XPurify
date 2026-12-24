@@ -6,6 +6,7 @@
 // Pure TypeScript module (zero Chrome APIs) for MAIN world & Vitest reuse.
 // ============================================================================
 
+import { isAllowedTweetMediaUrl } from '@shared/media-url';
 import type {
   MediaKind,
   NormalizedAuthor,
@@ -266,7 +267,7 @@ function extractMedia(tweet: AnyRecord, legacy: AnyRecord | undefined): TweetMed
     const item = asRec(rawList[i]);
     if (!item) continue;
     const url = asStr(item.media_url_https) ?? asStr(item.media_url);
-    if (!url || seen.has(url)) continue;
+    if (!url || !isAllowedTweetMediaUrl(url) || seen.has(url)) continue;
     seen.add(url);
 
     const rawType = (asStr(item.type) ?? 'photo').toLowerCase();

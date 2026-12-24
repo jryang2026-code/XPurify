@@ -1,9 +1,8 @@
 import { DISPLAY_MODE_LABELS_ZH } from '@shared/constants';
-import { normalizeHandle } from '@shared/storage';
 import type { DeepPartial, ExtensionSettings, HiddenDisplayMode } from '@shared/types';
 import { SectionCard, ToggleSwitch } from '@ui/shared/components';
-import { Compass, Eye, Plus, ShieldCheck, Users, X } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { HandleListEditor } from '@ui/shared/HandleListEditor';
+import { Compass, Eye, ShieldCheck, Users } from 'lucide-react';
 
 interface ScopeDisplaySectionProps {
   settings: ExtensionSettings;
@@ -11,105 +10,6 @@ interface ScopeDisplaySectionProps {
 }
 
 const DISPLAY_MODES: readonly HiddenDisplayMode[] = ['slim_pill', 'blur_tag', 'full_hide'];
-
-function HandleListEditor({
-  title,
-  subtitle,
-  handles,
-  placeholder,
-  badgeCls,
-  quickAdds,
-  onAdd,
-  onRemove,
-}: {
-  title: string;
-  subtitle: string;
-  handles: string[];
-  placeholder: string;
-  badgeCls: string;
-  quickAdds?: readonly string[];
-  onAdd: (handle: string) => void;
-  onRemove: (handle: string) => void;
-}) {
-  const [draft, setDraft] = useState('');
-
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const norm = normalizeHandle(draft);
-    if (!norm) return;
-    onAdd(norm);
-    setDraft('');
-  };
-
-  return (
-    <div className="rounded-xl border border-slate-800/90 bg-[#0B0F14]/75 p-3 space-y-2.5">
-      <div>
-        <div className="text-xs font-semibold text-slate-100">{title}</div>
-        <div className="text-[11px] text-slate-400">{subtitle}</div>
-      </div>
-
-      <form onSubmit={handleSubmit} className="flex gap-1.5">
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder={placeholder}
-          className="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#11161D] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
-        />
-        <button
-          type="submit"
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>添加</span>
-        </button>
-      </form>
-
-      {quickAdds && quickAdds.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] text-slate-500">推荐锚点：</span>
-          {quickAdds.map((h) => {
-            const exists = handles.includes(h.toLowerCase());
-            return (
-              <button
-                key={h}
-                type="button"
-                disabled={exists}
-                onClick={() => onAdd(h.toLowerCase())}
-                className="cursor-pointer rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/20 disabled:cursor-default disabled:opacity-45"
-              >
-                + @{h}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-
-      {handles.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
-          {handles.map((h) => (
-            <span
-              key={h}
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${badgeCls}`}
-            >
-              <span>@{h}</span>
-              <button
-                type="button"
-                aria-label={`移除 @${h}`}
-                onClick={() => onRemove(h)}
-                className="cursor-pointer rounded-full p-0.5 hover:bg-white/10"
-              >
-                <X className="h-2.5 w-2.5" />
-              </button>
-            </span>
-          ))}
-        </div>
-      ) : (
-        <p className="text-[11px] text-slate-500">暂无条目</p>
-      )}
-    </div>
-  );
-}
 
 export function ScopeDisplaySection({ settings, onPatch }: ScopeDisplaySectionProps) {
   const { scope, displayMode, whitelistHandles, localMuteHandles, unprotectedFollowingHandles } =

@@ -330,4 +330,100 @@ describe('background/rubric-builder', () => {
       expect(botQ.criteria?.false_description).toContain('+1');
     }
   });
+
+  it('rejects loopback, x.com, and substring-spoofed media URLs in single and reply-batch requests while preserving text evaluation', () => {
+    const disallowedMedia = [
+      {
+        id: 'bad_loopback',
+        kind: 'photo' as const,
+        url: 'http://127.0.0.1:8080/healthz',
+        mimeType: 'image/jpeg' as const,
+      },
+      {
+        id: 'bad_xcom',
+        kind: 'photo' as const,
+        url: 'https://x.com/i/api/graphql/secret',
+        mimeType: 'image/jpeg' as const,
+      },
+      {
+        id: 'bad_spoof',
+        kind: 'photo' as const,
+        url: 'https://example.com/?pbs.twimg.com/media/a.jpg',
+        mimeType: 'image/jpeg' as const,
+      },
+      {
+        id: 'bad_creds',
+        kind: 'photo' as const,
+        url: 'https://user:pass@pbs.twimg.com/media/a.jpg',
+        mimeType: 'image/jpeg' as const,
+      },
+      {
+        id: 'bad_port',
+        kind: 'photo' as const,
+        url: 'https://pbs.twimg.com:8443/media/a.jpg',
+        mimeType: 'image/jpeg' as const,
+      },
+    ];
+
+    const tweetOnlyBad = makeTweet({ media: disallowedMedia });
+    const builtOnlyBad = buildSingleTweetDecisionRequest(tweetOnlyBad, DEFAULT_SETTINGS);
+    const singleBlocks = builtOnlyBad.request.input as Array<{ type: string; uri?: string }>;
+    expect(singleBlocks.filter((b) => b.type === 'image')).toHaveLength(0);
+    expect(builtOnlyBad.attachedImageCount).toBe(0);
+    expect(singleBlocks.some((b) => b.type === 'text')).toBe(true);
+
+    const tweetMixed = makeTweet({
+      media: [
+        ...disallowedMedia,
+        { id: 'good_cdn', kind: 'photo', url: 'https://pbs.twimg.com/media/good.png' },
+      ],
+    });
+    const builtMixed = buildSingleTweetDecisionRequest(tweetMixed, DEFAULT_SETTINGS);
+    const mixedImgBlocks = (
+      builtMixed.request.input as Array<{ type: string; uri?: string }>
+    ).filter((b) => b.type === 'image');
+    expect(mixedImgBlocks).toHaveLength(1);
+    expect(mixedImgBlocks[0]?.uri).toBe('https://pbs.twimg.com/media/good.png');
+
+    const parent: ParentTweetContext = {
+      tweetId: 'parent_ssrf',
+      authorHandle: 'op_user',
+      authorDisplayName: 'OP',
+      text: 'Parent post',
+      media: disallowedMedia,
+    };
+    const replies = [
+      makeTweet({
+        tweetId: 'reply_bad',
+        context: 'replies',
+        isReply: true,
+        text: 'short meme',
+        parentTweet: parent,
+        media: disallowedMedia,
+      }),
+      makeTweet({
+        tweetId: 'reply_mixed',
+        context: 'replies',
+        isReply: true,
+        text: 'nice meme',
+        parentTweet: parent,
+        media: [
+          disallowedMedia[0]!,
+          {
+            id: 'reply_good',
+            kind: 'photo',
+            url: 'https://video.twimg.com/ext_tw_video_thumb/1/a.jpg',
+          },
+        ],
+      }),
+    ];
+
+    const builtReplies = buildReplyBatchDecisionRequest(parent, replies, DEFAULT_SETTINGS);
+    const replyImgBlocks = (
+      builtReplies.request.input as Array<{ type: string; uri?: string }>
+    ).filter((b) => b.type === 'image');
+    expect(replyImgBlocks).toHaveLength(1);
+    expect(replyImgBlocks[0]?.uri).toBe('https://video.twimg.com/ext_tw_video_thumb/1/a.jpg');
+    expect(builtReplies.attachedImageCount).toBe(1);
+  });
 });

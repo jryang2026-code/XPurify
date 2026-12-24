@@ -270,11 +270,10 @@ describe('SidePanelApp', () => {
       b.textContent?.includes('定位推文'),
     );
     await clickEl(locateBtn ?? null);
-    expect(ctrl.tabsSendMessageSpy).toHaveBeenCalledWith(
-      42,
-      { type: 'SCROLL_TO_TWEET', tweetId: '1880000002' },
-      expect.any(Function),
-    );
+    expect(ctrl.tabsSendMessageSpy).toHaveBeenCalledWith(42, {
+      type: 'SCROLL_TO_TWEET',
+      tweetId: '1880000002',
+    });
 
     // Inline Fact-Check: sends full tweetText + expandedUrls + createdAt
     const fcBtn = Array.from(hypeCard?.querySelectorAll('button') ?? []).find((b) =>

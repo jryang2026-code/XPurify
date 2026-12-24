@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 describe('UI runtime IPC wrapper & formatters', () => {
-  it('unwraps callback-based chrome.runtime.sendMessage responses cleanly', async () => {
+  it('unwraps Promise-based chrome.runtime.sendMessage responses cleanly', async () => {
     const settings = createMockSettings();
     const ctrl = installChromeMock((msg) => {
       if (msg.type === 'GET_SETTINGS') {
@@ -32,9 +32,9 @@ describe('UI runtime IPC wrapper & formatters', () => {
     expect(ctrl.sentMessages).toHaveLength(1);
   });
 
-  it('captures chrome.runtime.lastError into { ok: false, error }', async () => {
+  it('captures rejected chrome.runtime.sendMessage promises into { ok: false, error }', async () => {
     const ctrl = installChromeMock(() => ({ ok: true, cleared: true }));
-    ctrl.setLastError('Receiving end does not exist.');
+    ctrl.setSendMessageError('Receiving end does not exist.');
 
     const res = await sendRuntimeMessage({ type: 'CLEAR_CACHE', target: 'decisions' });
     expect(res.ok).toBe(false);
@@ -43,7 +43,7 @@ describe('UI runtime IPC wrapper & formatters', () => {
     }
   });
 
-  it('handles Promise-returning sendMessage mocks as well', async () => {
+  it('handles direct Promise-returning sendMessage mocks', async () => {
     vi.stubGlobal('chrome', {
       runtime: {
         sendMessage: vi.fn().mockResolvedValue({
@@ -66,6 +66,32 @@ describe('UI runtime IPC wrapper & formatters', () => {
     }
   });
 
+  it('falls back to opening a new tab when tabs.sendMessage rejects or reports not found', async () => {
+    const ctrl = installChromeMock(() => ({ ok: true, cleared: true }));
+    ctrl.tabsSendMessageSpy.mockRejectedValueOnce(new Error('Could not establish connection.'));
+
+    const rejectedRes = await scrollToTweetOrOpen('1880000002', 'Hype_Guru');
+    expect(rejectedRes).toEqual({ scrolled: false, openedTab: true });
+    expect(ctrl.tabsCreateSpy).toHaveBeenCalledWith({
+      url: 'https://x.com/Hype_Guru/status/1880000002',
+    });
+
+    ctrl.tabsSendMessageSpy.mockResolvedValueOnce({ ok: true, found: false });
+    const notFoundRes = await scrollToTweetOrOpen('1880000003', 'alice_dev');
+    expect(notFoundRes).toEqual({ scrolled: false, openedTab: true });
+    expect(ctrl.tabsCreateSpy).toHaveBeenCalledWith({
+      url: 'https://x.com/alice_dev/status/1880000003',
+    });
+  });
+
+  it('returns empty active tab target when chrome.tabs.query rejects', async () => {
+    const ctrl = installChromeMock(() => ({ ok: true, cleared: true }));
+    ctrl.tabsQuerySpy.mockRejectedValueOnce(new Error('Tabs cannot be queried right now.'));
+
+    const target = await queryActiveTabTarget();
+    expect(target).toEqual({ tabId: undefined, windowId: undefined });
+  });
+
   it('formats USD, percentages, tokens, and countdowns accurately', () => {
     expect(formatUsd(0)).toBe('$0.0000');
     expect(formatUsd(0.0054)).toBe('$0.0054');
@@ -80,27 +106,26 @@ describe('UI runtime IPC wrapper & formatters', () => {
 
   it('preserves chrome.runtime and chrome.tabs `this` receiver to prevent Illegal invocation', async () => {
     const runtimeObj = {
-      lastError: undefined as { message: string } | undefined,
-      sendMessage(this: unknown, _msg: unknown, cb: (resp: unknown) => void) {
+      async sendMessage(this: unknown, _msg: unknown) {
         if (this !== runtimeObj) {
           throw new TypeError('Illegal invocation: chrome.runtime.sendMessage');
         }
-        cb({ ok: true, cleared: true });
+        return { ok: true, cleared: true };
       },
     };
 
     const tabsObj = {
-      query(this: unknown, _info: unknown, cb: (tabs: chrome.tabs.Tab[]) => void) {
+      async query(this: unknown, _info: unknown) {
         if (this !== tabsObj) {
           throw new TypeError('Illegal invocation: chrome.tabs.query');
         }
-        cb([{ id: 77, windowId: 9, url: 'https://x.com/home' } as chrome.tabs.Tab]);
+        return [{ id: 77, windowId: 9, url: 'https://x.com/home' } as chrome.tabs.Tab];
       },
-      sendMessage(this: unknown, _tabId: number, _msg: unknown, cb: (resp: unknown) => void) {
+      async sendMessage(this: unknown, _tabId: number, _msg: unknown) {
         if (this !== tabsObj) {
           throw new TypeError('Illegal invocation: chrome.tabs.sendMessage');
         }
-        cb({ ok: true, found: true });
+        return { ok: true, found: true };
       },
       create: vi.fn(),
     };

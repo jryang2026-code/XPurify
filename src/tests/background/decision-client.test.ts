@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import {
   callDecisionsApi,
   DecisionApiError,
@@ -456,6 +458,122 @@ describe('background/decision-client', () => {
       expect(calls).toBe(4);
     } finally {
       globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('rejects disallowed URLs without issuing any network request (including live loopback server)', async () => {
+    let loopbackHits = 0;
+    const server = createServer((_req, res) => {
+      loopbackHits++;
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('ok');
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const loopbackUrl = `http://127.0.0.1:${port}/healthz`;
+
+      const directLoopback = await fetchImageAsInlineBase64(loopbackUrl, 5000);
+      expect(directLoopback).toBeNull();
+      expect(loopbackHits).toBe(0);
+
+      const fetchSpy = vi.fn(async () => {
+        throw new Error('fetch should not be called for disallowed URLs');
+      }) as unknown as typeof fetch;
+
+      const disallowedUrls = [
+        loopbackUrl,
+        'https://x.com/i/api/graphql/secret',
+        'https://example.com/?pbs.twimg.com/media/a.jpg',
+        'http://pbs.twimg.com/media/a.jpg',
+        'https://user:pass@pbs.twimg.com/media/a.jpg',
+        'https://pbs.twimg.com:8443/media/a.jpg',
+      ];
+
+      for (const badUrl of disallowedUrls) {
+        const res = await fetchImageAsInlineBase64(badUrl, 5000, fetchSpy);
+        expect(res).toBeNull();
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
+    }
+  });
+
+  it('passes credentials: omit and redirect: error, and rejects redirects and non-image Content-Types before reading body', async () => {
+    const validUrl = 'https://pbs.twimg.com/media/test.jpg';
+    const seenInits: RequestInit[] = [];
+
+    // 1. Valid image response verifies fetch options
+    const okFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init) seenInits.push(init);
+      return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), {
+        status: 200,
+        headers: { 'Content-Type': 'image/jpeg; charset=binary' },
+      });
+    }) as unknown as typeof fetch;
+
+    const okResult = await fetchImageAsInlineBase64(validUrl, 5000, okFetch);
+    expect(okResult?.mimeType).toBe('image/jpeg');
+    expect(okResult?.data.length).toBeGreaterThan(0);
+    expect(seenInits[0]?.credentials).toBe('omit');
+    expect(seenInits[0]?.redirect).toBe('error');
+
+    // 2. Redirect error thrown by fetch (redirect: 'error') -> returns null
+    const redirectErrorFetch = vi.fn(async () => {
+      throw new TypeError('Failed to fetch: unexpected redirect');
+    }) as unknown as typeof fetch;
+    expect(await fetchImageAsInlineBase64(validUrl, 5000, redirectErrorFetch)).toBeNull();
+
+    // 3. Synthetic 302 redirect or redirected Response -> returns null
+    const status302Fetch = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 302,
+          headers: { Location: 'http://127.0.0.1/secret' },
+        }),
+    ) as unknown as typeof fetch;
+    expect(await fetchImageAsInlineBase64(validUrl, 5000, status302Fetch)).toBeNull();
+
+    const redirectedResponseFetch = vi.fn(async () => {
+      const resp = new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      });
+      Object.defineProperty(resp, 'redirected', { value: true });
+      return resp;
+    }) as unknown as typeof fetch;
+    expect(await fetchImageAsInlineBase64(validUrl, 5000, redirectedResponseFetch)).toBeNull();
+
+    // 4. Non-image Content-Type (text/plain, text/html, application/json, missing) rejected BEFORE arrayBuffer()
+    for (const contentType of [
+      'text/plain',
+      'text/html; charset=utf-8',
+      'application/json',
+      'image/svg+xml',
+      null,
+    ]) {
+      const arrayBufferSpy = vi.fn(async () => new ArrayBuffer(16));
+      const nonImageFetch = vi.fn(async () => {
+        const headers = new Headers();
+        if (contentType !== null) {
+          headers.set('Content-Type', contentType);
+        }
+        return {
+          ok: true,
+          redirected: false,
+          url: validUrl,
+          headers,
+          arrayBuffer: arrayBufferSpy,
+        } as unknown as Response;
+      }) as unknown as typeof fetch;
+
+      const res = await fetchImageAsInlineBase64(validUrl, 5000, nonImageFetch);
+      expect(res, `expected content-type ${String(contentType)} to be rejected`).toBeNull();
+      expect(arrayBufferSpy).not.toHaveBeenCalled();
     }
   });
 });
