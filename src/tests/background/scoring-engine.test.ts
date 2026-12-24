@@ -629,4 +629,126 @@ describe('background/scoring-engine', () => {
       ['stage_enqueue', 'alreadyblocked', 'b4'],
     ]);
   });
+
+  it('enforces shared concurrency limits (6 paid, 4 free) across concurrent evaluateTweetsPipeline calls without deadlocking safety bisect', async () => {
+    const makePassingResponse = (batch: BuiltDecisionBatch) => {
+      const answers: Record<string, DecisionAnswer> = {};
+      for (const qKey of Object.keys(batch.keyMap)) {
+        answers[qKey] = { type: 'noul', noul: 0.05, confidence: 0.95 };
+      }
+      return {
+        answers,
+        usage: {
+          totalInputTokens: 100,
+          textInputTokens: 100,
+          imageInputTokens: 0,
+          totalOutputTokens: 0,
+        },
+      };
+    };
+
+    // 1. Paid tier: 4 concurrent calls * 4 tweets = 16 single-tweet units -> peak active MUST stay <= 6
+    const paidSettings = mergeSettingsPatch(DEFAULT_SETTINGS, {
+      api: { geminiApiKey: 'test-paid-key', apiTier: 'paid' },
+    });
+    let paidActive = 0;
+    let paidMaxActive = 0;
+    const paidCaller = vi.fn(async (batch: BuiltDecisionBatch) => {
+      paidActive++;
+      if (paidActive > paidMaxActive) paidMaxActive = paidActive;
+      await new Promise((r) => setTimeout(r, 15));
+      paidActive--;
+      return makePassingResponse(batch);
+    });
+
+    const paidBatches = Array.from({ length: 4 }, (_, b) =>
+      Array.from({ length: 4 }, (_, i) => makeTweet(`paid_${b}_${i}`)),
+    );
+    const paidSummaries = await Promise.all(
+      paidBatches.map((tweets) =>
+        evaluateTweetsPipeline(tweets, paidSettings, { decisionCaller: paidCaller }),
+      ),
+    );
+
+    expect(paidCaller).toHaveBeenCalledTimes(16);
+    expect(paidMaxActive).toBeLessThanOrEqual(6);
+    expect(paidMaxActive).toBe(6);
+    expect(paidActive).toBe(0);
+    for (const s of paidSummaries) {
+      expect(Object.keys(s.results)).toHaveLength(4);
+    }
+
+    // 2. Free tier: 4 concurrent calls * 8 tweets = 8 micro-batches -> peak active MUST stay <= 4
+    const freeSettings = mergeSettingsPatch(DEFAULT_SETTINGS, {
+      api: { geminiApiKey: 'test-free-key', apiTier: 'free' },
+    });
+    let freeActive = 0;
+    let freeMaxActive = 0;
+    const freeCaller = vi.fn(async (batch: BuiltDecisionBatch) => {
+      freeActive++;
+      if (freeActive > freeMaxActive) freeMaxActive = freeActive;
+      await new Promise((r) => setTimeout(r, 15));
+      freeActive--;
+      return makePassingResponse(batch);
+    });
+
+    const freeBatches = Array.from({ length: 4 }, (_, b) =>
+      Array.from({ length: 8 }, (_, i) => makeTweet(`free_${b}_${i}`)),
+    );
+    const freeSummaries = await Promise.all(
+      freeBatches.map((tweets) =>
+        evaluateTweetsPipeline(tweets, freeSettings, { decisionCaller: freeCaller }),
+      ),
+    );
+
+    expect(freeCaller).toHaveBeenCalledTimes(8);
+    expect(freeMaxActive).toBeLessThanOrEqual(4);
+    expect(freeMaxActive).toBe(4);
+    expect(freeActive).toBe(0);
+    for (const s of freeSummaries) {
+      expect(Object.keys(s.results)).toHaveLength(8);
+    }
+
+    // 3. Concurrent safety-block bisection on Free tier: all 4 slots simultaneously bisect -> zero deadlock, cap <= 4
+    let bisectActive = 0;
+    let bisectMaxActive = 0;
+    const bisectCaller = vi.fn(async (batch: BuiltDecisionBatch) => {
+      bisectActive++;
+      if (bisectActive > bisectMaxActive) bisectMaxActive = bisectActive;
+      await new Promise((r) => setTimeout(r, 10));
+      const serialized = JSON.stringify(batch.request.input);
+      bisectActive--;
+      if (serialized.includes('NSFW_CONCURRENT_TRIGGER')) {
+        throw new DecisionApiError({
+          message: 'Blocked by safety filter',
+          httpStatus: 400,
+          errorCode: 'safety',
+          isSafetyBlock: true,
+        });
+      }
+      return makePassingResponse(batch);
+    });
+
+    const bisectBatches = Array.from({ length: 4 }, (_, b) => [
+      makeTweet(`bisect_${b}_0`, { text: 'Clean post 0' }),
+      makeTweet(`bisect_${b}_1`, { text: 'NSFW_CONCURRENT_TRIGGER' }),
+      makeTweet(`bisect_${b}_2`, { text: 'Clean post 2' }),
+      makeTweet(`bisect_${b}_3`, { text: 'Clean post 3' }),
+    ]);
+
+    const bisectSummaries = await Promise.all(
+      bisectBatches.map((tweets) =>
+        evaluateTweetsPipeline(tweets, freeSettings, { decisionCaller: bisectCaller }),
+      ),
+    );
+
+    expect(bisectMaxActive).toBeLessThanOrEqual(4);
+    expect(bisectActive).toBe(0);
+    for (let b = 0; b < 4; b++) {
+      expect(bisectSummaries[b]!.results[`bisect_${b}_0`]?.source).toBe('gemini_decision');
+      expect(bisectSummaries[b]!.results[`bisect_${b}_1`]?.source).toBe('safety_blocked');
+      expect(bisectSummaries[b]!.results[`bisect_${b}_2`]?.source).toBe('gemini_decision');
+      expect(bisectSummaries[b]!.results[`bisect_${b}_3`]?.source).toBe('gemini_decision');
+    }
+  });
 });

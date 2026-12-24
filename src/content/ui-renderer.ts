@@ -301,10 +301,11 @@ export function clearCellUi(cell: HTMLElement): void {
     node.remove();
   }
   const articles = cell.querySelectorAll<HTMLElement>(
-    'article[data-testid="tweet"], article[data-xp-state], article.xp-article-collapsed, article.xp-article-blurred, article.xp-article-full-hide',
+    'article[data-testid="tweet"], article[data-xp-state], article.xp-article-collapsed, article.xp-article-blurred, article.xp-article-full-hide, article[inert]',
   );
   for (const article of articles) {
     article.classList.remove(...XP_ARTICLE_CLASSES);
+    article.inert = false;
     delete article.dataset.xpState;
   }
   delete cell.dataset.xpState;
@@ -364,6 +365,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
     node.remove();
   }
   article.classList.remove(...XP_ARTICLE_CLASSES);
+  article.inert = false;
 
   const isFlagged =
     evaluation !== undefined &&
@@ -378,6 +380,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
     article.dataset.xpState = expanded ? 'expanded' : displayMode;
 
     if (!expanded) {
+      article.inert = true;
       if (displayMode === 'slim_pill') {
         article.classList.add('xp-article-collapsed');
       } else if (displayMode === 'blur_tag') {
@@ -521,6 +524,7 @@ function buildCollapsedPillBar(
     expanded ? '重新折叠此推文' : '临时展开查看原文',
     () => callbacks.onToggleExpand(tweet.tweetId, !expanded),
   );
+  expandBtn.setAttribute('aria-expanded', String(expanded));
   expandBtn.dataset.xpAction = 'toggle-expand';
   actions.appendChild(expandBtn);
 
@@ -734,11 +738,16 @@ function buildFactCheckCard(
 
   const closeBtn = createActionButton(
     doc,
-    '×',
+    '',
     'xp-btn-close',
     '关闭核查卡片',
     () => callbacks.onDismissFactCheck(tweet.tweetId),
   );
+  const closeGlyph = doc.createElement('span');
+  closeGlyph.setAttribute('aria-hidden', 'true');
+  closeGlyph.textContent = '×';
+  closeBtn.appendChild(closeGlyph);
+  closeBtn.setAttribute('aria-label', '关闭核查卡片');
   closeBtn.dataset.xpAction = 'fact-check-close';
   headerActions.appendChild(closeBtn);
 

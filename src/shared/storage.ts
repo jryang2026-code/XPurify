@@ -574,10 +574,314 @@ export function exportSettingsJson(settings: ExtensionSettings, includeApiKey = 
   return JSON.stringify(payload, null, 2);
 }
 
+const VALID_INTENSITY_PRESETS: readonly FilterIntensityPreset[] = [
+  'gentle',
+  'balanced',
+  'strict',
+  'custom',
+];
+const VALID_IMPORT_FACT_CHECK_MODELS: readonly string[] = [
+  ...VALID_FACT_CHECK_MODELS,
+  'gemini-4-hydrogen', // legacy v3 model ID migrated to gemini-helium
+];
+const RECOGNIZED_TOP_LEVEL_SETTINGS_KEYS = new Set(['enabled', 'api', 'filter', 'safety']);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function assertBooleanIfDefined(value: unknown, fieldPath: string): void {
+  if (value !== undefined && typeof value !== 'boolean') {
+    throw new Error(`配置字段 "${fieldPath}" 必须是布尔值（true 或 false）`);
+  }
+}
+
+function assertStringIfDefined(value: unknown, fieldPath: string): void {
+  if (value !== undefined && typeof value !== 'string') {
+    throw new Error(`配置字段 "${fieldPath}" 必须是字符串`);
+  }
+}
+
+function assertEnumIfDefined(
+  value: unknown,
+  allowed: readonly string[],
+  fieldPath: string,
+): void {
+  if (value !== undefined && (typeof value !== 'string' || !allowed.includes(value))) {
+    throw new Error(
+      `配置字段 "${fieldPath}" 的值无效，允许值为：${allowed.join(' / ')}`,
+    );
+  }
+}
+
+function assertNumberRangeIfDefined(
+  value: unknown,
+  min: number,
+  max: number,
+  fieldPath: string,
+  options?: { integer?: boolean },
+): void {
+  if (value === undefined) return;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`配置字段 "${fieldPath}" 必须是有效数字`);
+  }
+  if (options?.integer && !Number.isInteger(value)) {
+    throw new Error(`配置字段 "${fieldPath}" 必须是整数`);
+  }
+  if (value < min || value > max) {
+    throw new Error(`配置字段 "${fieldPath}" 超出允许范围（${min} ~ ${max}）`);
+  }
+}
+
+function assertStringArrayIfDefined(value: unknown, fieldPath: string): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    throw new Error(`配置字段 "${fieldPath}" 必须是字符串数组`);
+  }
+  for (let i = 0; i < value.length; i++) {
+    if (typeof value[i] !== 'string') {
+      throw new Error(`配置字段 "${fieldPath}[${i}]" 必须是字符串`);
+    }
+  }
+}
+
+function validateRawSettingsObject(rawSettings: Record<string, unknown>): void {
+  const keys = Object.keys(rawSettings);
+  const hasRecognizedKey = keys.some((k) => RECOGNIZED_TOP_LEVEL_SETTINGS_KEYS.has(k));
+  if (!hasRecognizedKey) {
+    throw new Error(
+      '配置文件缺少有效的 XPurify 设置字段（至少需要包含 enabled、api、filter 或 safety）',
+    );
+  }
+
+  if (rawSettings.schemaVersion !== undefined) {
+    if (
+      typeof rawSettings.schemaVersion !== 'number' ||
+      !Number.isInteger(rawSettings.schemaVersion) ||
+      rawSettings.schemaVersion < 1
+    ) {
+      throw new Error('配置字段 "schemaVersion" 必须是大于等于 1 的整数');
+    }
+  }
+
+  assertBooleanIfDefined(rawSettings.enabled, 'enabled');
+
+  if (rawSettings.api !== undefined) {
+    if (!isPlainObject(rawSettings.api)) {
+      throw new Error('配置字段 "api" 必须是对象');
+    }
+    const api = rawSettings.api;
+    assertStringIfDefined(api.geminiApiKey, 'api.geminiApiKey');
+    assertEnumIfDefined(api.apiTier, VALID_API_TIERS, 'api.apiTier');
+    assertEnumIfDefined(api.decisionModel, VALID_DECISION_MODELS, 'api.decisionModel');
+    assertEnumIfDefined(api.imageResolution, VALID_IMAGE_RES, 'api.imageResolution');
+    assertNumberRangeIfDefined(
+      api.maxImagesPerTweet,
+      SAFETY_LIMIT_BOUNDS.MAX_IMAGES_MIN,
+      SAFETY_LIMIT_BOUNDS.MAX_IMAGES_MAX,
+      'api.maxImagesPerTweet',
+      { integer: true },
+    );
+    assertEnumIfDefined(
+      api.factCheckModel,
+      VALID_IMPORT_FACT_CHECK_MODELS,
+      'api.factCheckModel',
+    );
+    assertBooleanIfDefined(api.factCheckUseUrlContext, 'api.factCheckUseUrlContext');
+    assertNumberRangeIfDefined(api.requestTimeoutMs, 3000, 60000, 'api.requestTimeoutMs');
+    assertNumberRangeIfDefined(api.cacheTtlHours, 1, 720, 'api.cacheTtlHours');
+  }
+
+  if (rawSettings.filter !== undefined) {
+    if (!isPlainObject(rawSettings.filter)) {
+      throw new Error('配置字段 "filter" 必须是对象');
+    }
+    const filter = rawSettings.filter;
+    assertEnumIfDefined(filter.displayMode, VALID_DISPLAY_MODES, 'filter.displayMode');
+    assertEnumIfDefined(
+      filter.intensityPreset,
+      VALID_INTENSITY_PRESETS,
+      'filter.intensityPreset',
+    );
+    assertBooleanIfDefined(filter.calmPillStyle, 'filter.calmPillStyle');
+    assertBooleanIfDefined(
+      filter.builderProtectionEnabled,
+      'filter.builderProtectionEnabled',
+    );
+    assertNumberRangeIfDefined(
+      filter.builderProtectionThreshold,
+      SAFETY_LIMIT_BOUNDS.THRESHOLD_MIN,
+      SAFETY_LIMIT_BOUNDS.THRESHOLD_MAX,
+      'filter.builderProtectionThreshold',
+    );
+
+    if (filter.dimensions !== undefined) {
+      if (!isPlainObject(filter.dimensions)) {
+        throw new Error('配置字段 "filter.dimensions" 必须是对象');
+      }
+      for (const [dimId, dimVal] of Object.entries(filter.dimensions)) {
+        if (!(ALL_BUILT_IN_DIMENSION_IDS as readonly string[]).includes(dimId)) {
+          throw new Error(`未知的内置过滤维度 "${dimId}"`);
+        }
+        if (!isPlainObject(dimVal)) {
+          throw new Error(`配置字段 "filter.dimensions.${dimId}" 必须是对象`);
+        }
+        if (dimVal.id !== undefined && dimVal.id !== dimId) {
+          throw new Error(
+            `配置字段 "filter.dimensions.${dimId}.id" 必须与维度键名 "${dimId}" 一致`,
+          );
+        }
+        assertBooleanIfDefined(dimVal.enabled, `filter.dimensions.${dimId}.enabled`);
+        assertNumberRangeIfDefined(
+          dimVal.threshold,
+          SAFETY_LIMIT_BOUNDS.THRESHOLD_MIN,
+          SAFETY_LIMIT_BOUNDS.THRESHOLD_MAX,
+          `filter.dimensions.${dimId}.threshold`,
+        );
+        assertEnumIfDefined(
+          dimVal.action,
+          VALID_DIMENSION_ACTIONS,
+          `filter.dimensions.${dimId}.action`,
+        );
+      }
+    }
+
+    if (filter.customRules !== undefined) {
+      if (!Array.isArray(filter.customRules)) {
+        throw new Error('配置字段 "filter.customRules" 必须是数组');
+      }
+      for (let i = 0; i < filter.customRules.length; i++) {
+        const rule = filter.customRules[i];
+        const prefix = `filter.customRules[${i}]`;
+        if (!isPlainObject(rule)) {
+          throw new Error(`配置字段 "${prefix}" 必须是对象`);
+        }
+        assertStringIfDefined(rule.id, `${prefix}.id`);
+        if (typeof rule.name !== 'string' || rule.name.trim().length === 0) {
+          throw new Error(`配置字段 "${prefix}.name" 必须是非空字符串`);
+        }
+        if (typeof rule.instruction !== 'string' || rule.instruction.trim().length === 0) {
+          throw new Error(`配置字段 "${prefix}.instruction" 必须是非空字符串`);
+        }
+        assertStringIfDefined(rule.trueDescription, `${prefix}.trueDescription`);
+        assertStringIfDefined(rule.falseDescription, `${prefix}.falseDescription`);
+        assertNumberRangeIfDefined(
+          rule.threshold,
+          SAFETY_LIMIT_BOUNDS.THRESHOLD_MIN,
+          SAFETY_LIMIT_BOUNDS.THRESHOLD_MAX,
+          `${prefix}.threshold`,
+        );
+        assertBooleanIfDefined(rule.enabled, `${prefix}.enabled`);
+        assertEnumIfDefined(rule.action, VALID_DIMENSION_ACTIONS, `${prefix}.action`);
+        if (
+          rule.createdAt !== undefined &&
+          (typeof rule.createdAt !== 'number' || !Number.isFinite(rule.createdAt))
+        ) {
+          throw new Error(`配置字段 "${prefix}.createdAt" 必须是有效时间戳数字`);
+        }
+      }
+    }
+
+    if (filter.escalation !== undefined) {
+      if (!isPlainObject(filter.escalation)) {
+        throw new Error('配置字段 "filter.escalation" 必须是对象');
+      }
+      const esc = filter.escalation;
+      assertBooleanIfDefined(esc.enabled, 'filter.escalation.enabled');
+      assertNumberRangeIfDefined(
+        esc.repeatOffenderThreshold,
+        SAFETY_LIMIT_BOUNDS.REPEAT_OFFENDER_MIN,
+        SAFETY_LIMIT_BOUNDS.REPEAT_OFFENDER_MAX,
+        'filter.escalation.repeatOffenderThreshold',
+        { integer: true },
+      );
+      assertBooleanIfDefined(esc.autoLocalMute, 'filter.escalation.autoLocalMute');
+      assertBooleanIfDefined(esc.autoStageForBlock, 'filter.escalation.autoStageForBlock');
+    }
+
+    if (filter.scope !== undefined) {
+      if (!isPlainObject(filter.scope)) {
+        throw new Error('配置字段 "filter.scope" 必须是对象');
+      }
+      const scope = filter.scope;
+      assertBooleanIfDefined(scope.scanForYou, 'filter.scope.scanForYou');
+      assertBooleanIfDefined(scope.scanReplies, 'filter.scope.scanReplies');
+      assertBooleanIfDefined(scope.scanFollowing, 'filter.scope.scanFollowing');
+      assertBooleanIfDefined(scope.scanSearch, 'filter.scope.scanSearch');
+      assertBooleanIfDefined(scope.protectFollowing, 'filter.scope.protectFollowing');
+      assertBooleanIfDefined(scope.protectFollowers, 'filter.scope.protectFollowers');
+      assertBooleanIfDefined(scope.protectThreadOp, 'filter.scope.protectThreadOp');
+      assertBooleanIfDefined(scope.hidePromotedAds, 'filter.scope.hidePromotedAds');
+    }
+
+    assertStringArrayIfDefined(filter.whitelistHandles, 'filter.whitelistHandles');
+    assertStringArrayIfDefined(
+      filter.unprotectedFollowingHandles,
+      'filter.unprotectedFollowingHandles',
+    );
+    assertStringArrayIfDefined(filter.localMuteHandles, 'filter.localMuteHandles');
+  }
+
+  if (rawSettings.safety !== undefined) {
+    if (!isPlainObject(rawSettings.safety)) {
+      throw new Error('配置字段 "safety" 必须是对象');
+    }
+    const safety = rawSettings.safety;
+    assertEnumIfDefined(
+      safety.defaultQueueAction,
+      VALID_NATIVE_ACTIONS,
+      'safety.defaultQueueAction',
+    );
+    assertNumberRangeIfDefined(
+      safety.minDelaySec,
+      SAFETY_LIMIT_BOUNDS.MIN_DELAY_SEC_FLOOR,
+      SAFETY_LIMIT_BOUNDS.MIN_DELAY_SEC_CEIL,
+      'safety.minDelaySec',
+    );
+    assertNumberRangeIfDefined(
+      safety.maxDelaySec,
+      SAFETY_LIMIT_BOUNDS.MIN_DELAY_SEC_FLOOR,
+      SAFETY_LIMIT_BOUNDS.MAX_DELAY_SEC_CEIL,
+      'safety.maxDelaySec',
+    );
+    if (
+      typeof safety.minDelaySec === 'number' &&
+      typeof safety.maxDelaySec === 'number' &&
+      safety.maxDelaySec < safety.minDelaySec
+    ) {
+      throw new Error('配置字段 "safety.maxDelaySec" 不能小于 "safety.minDelaySec"');
+    }
+    assertNumberRangeIfDefined(
+      safety.dailyBlockLimit,
+      SAFETY_LIMIT_BOUNDS.DAILY_BLOCK_LIMIT_MIN,
+      SAFETY_LIMIT_BOUNDS.DAILY_BLOCK_LIMIT_MAX,
+      'safety.dailyBlockLimit',
+    );
+    assertNumberRangeIfDefined(
+      safety.window15MinLimit,
+      SAFETY_LIMIT_BOUNDS.WINDOW_15M_LIMIT_MIN,
+      SAFETY_LIMIT_BOUNDS.WINDOW_15M_LIMIT_MAX,
+      'safety.window15MinLimit',
+    );
+    assertNumberRangeIfDefined(
+      safety.circuitBreakerCooldownHours,
+      SAFETY_LIMIT_BOUNDS.COOLDOWN_HOURS_MIN,
+      SAFETY_LIMIT_BOUNDS.COOLDOWN_HOURS_MAX,
+      'safety.circuitBreakerCooldownHours',
+    );
+    assertBooleanIfDefined(safety.allowOffscreenHelperTab, 'safety.allowOffscreenHelperTab');
+    assertBooleanIfDefined(safety.showBadgeCount, 'safety.showBadgeCount');
+  }
+}
+
 export function importSettingsJson(
   json: string,
   existingSettings?: ExtensionSettings,
 ): ExtensionSettings {
+  if (typeof json !== 'string' || json.trim().length === 0) {
+    throw new Error('配置文件内容为空');
+  }
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
@@ -585,22 +889,80 @@ export function importSettingsJson(
     throw new Error('配置文件不是有效的 JSON 格式');
   }
 
-  const root = asRecord(parsed);
-  if (Object.keys(root).length === 0) {
+  if (!isPlainObject(parsed)) {
+    throw new Error('配置文件顶层必须是 JSON 对象');
+  }
+  if (Object.keys(parsed).length === 0) {
     throw new Error('配置文件内容为空或结构无效');
   }
 
-  const rawSettingsObj =
-    root.app === 'xpurify' && root.settings !== undefined ? asRecord(root.settings) : root;
-  const rawSettings =
-    root.app === 'xpurify' &&
-    rawSettingsObj.schemaVersion === undefined &&
-    typeof root.schemaVersion === 'number'
-      ? { schemaVersion: root.schemaVersion, ...rawSettingsObj }
-      : rawSettingsObj;
-  const imported = sanitizeSettings(rawSettings);
+  const isEnvelope = 'app' in parsed || 'settings' in parsed;
+  let rawSettingsObj: Record<string, unknown>;
 
-  // Preserve existing BYOK key when imported preset intentionally omitted/redacted it
+  if (isEnvelope) {
+    if ('app' in parsed && parsed.app !== 'xpurify') {
+      throw new Error('不支持的配置来源：app 字段必须为 "xpurify"');
+    }
+    if (!isPlainObject(parsed.settings)) {
+      throw new Error('配置文件中的 "settings" 字段必须是有效的对象');
+    }
+    if (
+      parsed.schemaVersion !== undefined &&
+      (typeof parsed.schemaVersion !== 'number' ||
+        !Number.isInteger(parsed.schemaVersion) ||
+        parsed.schemaVersion < 1)
+    ) {
+      throw new Error('配置字段 "schemaVersion" 必须是大于等于 1 的整数');
+    }
+    if (parsed.exportedAt !== undefined && typeof parsed.exportedAt !== 'string') {
+      throw new Error('配置字段 "exportedAt" 必须是字符串');
+    }
+    rawSettingsObj = parsed.settings;
+  } else {
+    rawSettingsObj = parsed;
+  }
+
+  const rawSettings: Record<string, unknown> =
+    isEnvelope &&
+    rawSettingsObj.schemaVersion === undefined &&
+    typeof parsed.schemaVersion === 'number'
+      ? { schemaVersion: parsed.schemaVersion, ...rawSettingsObj }
+      : { ...rawSettingsObj };
+
+  validateRawSettingsObject(rawSettings);
+
+  // Support partial configs that specify a built-in intensityPreset without explicit dimensions
+  let normalizedInput: Record<string, unknown> = rawSettings;
+  if (isPlainObject(rawSettings.filter)) {
+    const rawFilter = rawSettings.filter;
+    const preset = rawFilter.intensityPreset;
+    const hasDimensions =
+      isPlainObject(rawFilter.dimensions) && Object.keys(rawFilter.dimensions).length > 0;
+    if (
+      (preset === 'gentle' || preset === 'balanced' || preset === 'strict') &&
+      !hasDimensions
+    ) {
+      const presetCfg = INTENSITY_PRESET_CONFIGS[preset];
+      const presetDims: Record<string, unknown> = {};
+      for (const dimId of NEGATIVE_DIMENSION_IDS) {
+        presetDims[dimId] = { threshold: presetCfg.thresholds[dimId] };
+      }
+      presetDims.genuine_builder = { threshold: presetCfg.builderProtectionThreshold };
+      normalizedInput = {
+        ...rawSettings,
+        filter: {
+          ...rawFilter,
+          builderProtectionThreshold:
+            rawFilter.builderProtectionThreshold ?? presetCfg.builderProtectionThreshold,
+          dimensions: presetDims,
+        },
+      };
+    }
+  }
+
+  const imported = sanitizeSettings(normalizedInput);
+
+  // Preserve existing BYOK key when imported backup intentionally omitted/redacted it
   if (!imported.api.geminiApiKey && existingSettings?.api.geminiApiKey) {
     imported.api.geminiApiKey = existingSettings.api.geminiApiKey;
   }
