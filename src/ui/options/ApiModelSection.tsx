@@ -23,7 +23,7 @@ import type {
   FactCheckModelId,
   ImageResolutionMode,
 } from '@shared/types';
-import { SectionCard, ToggleSwitch } from '@ui/shared/components';
+import { FormInput, SectionCard, ToggleSwitch } from '@ui/shared/components';
 import { sendRuntimeMessage } from '@ui/shared/runtime';
 
 interface ApiModelSectionProps {
@@ -156,7 +156,7 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[240px] flex-1">
-              <input
+              <FormInput
                 type={showKey ? 'text' : 'password'}
                 value={apiKeyDraft}
                 data-testid="input-gemini-api-key"
@@ -164,7 +164,7 @@ export function ApiModelSection({ settings, onPatch, onNotify }: ApiModelSection
                 placeholder="输入 Google AI Studio Authorization Key"
                 autoComplete="off"
                 spellCheck={false}
-                className="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] py-2 pr-9 pl-3 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
+                className="w-full py-2 pr-9 pl-3 font-mono text-xs"
               />
               <button
                 type="button"

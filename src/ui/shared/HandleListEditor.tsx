@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Plus, X } from 'lucide-react';
 import { normalizeHandle } from '@shared/storage';
+import { FormInput } from '@ui/shared/components';
 
-const DEFAULT_INPUT_CLASS =
-  'min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#11161D] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none';
+const DEFAULT_INPUT_CLASS = 'min-w-0 flex-1 bg-[#11161D] px-2.5 py-1.5 text-xs';
 
 const DEFAULT_SUBMIT_CLASS =
   'inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700';
@@ -82,7 +82,7 @@ export function HandleListEditor({
       ) : null}
 
       <form onSubmit={(e) => void handleSubmit(e)} className="flex gap-1.5">
-        <input
+        <FormInput
           type="text"
           value={draft}
           data-testid={inputTestId}

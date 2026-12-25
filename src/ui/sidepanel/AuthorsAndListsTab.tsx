@@ -297,7 +297,7 @@ export function AuthorsAndListsTab({
               removeAriaLabel={(h) => `移出白名单 @${h}`}
               inputTestId="input-whitelist-handle"
               submitTestId="btn-add-whitelist"
-              inputClassName="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500/60 focus:outline-none"
+              inputClassName="min-w-0 flex-1 px-2.5 py-1.5 text-xs"
               submitClassName="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-medium text-emerald-200 ring-1 ring-emerald-500/35 hover:bg-emerald-500/30"
               removeButtonClassName="cursor-pointer rounded-full p-0.5 hover:bg-emerald-500/25"
               onAdd={async (norm) => {
@@ -334,7 +334,7 @@ export function AuthorsAndListsTab({
               submitLabel="屏蔽"
               emptyText="当前暂无本地屏蔽账号"
               removeAriaLabel={(h) => `取消本地屏蔽 @${h}`}
-              inputClassName="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0]/60 focus:outline-none"
+              inputClassName="min-w-0 flex-1 px-2.5 py-1.5 text-xs"
               submitClassName="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#1D9BF0]/20 px-2.5 py-1.5 text-xs font-medium text-sky-200 ring-1 ring-[#1D9BF0]/35 hover:bg-[#1D9BF0]/30"
               removeButtonClassName="cursor-pointer rounded-full p-0.5 hover:bg-sky-500/25"
               onAdd={async (norm) => {
@@ -371,7 +371,7 @@ export function AuthorsAndListsTab({
               submitLabel="添加"
               emptyText="当前暂无已关注例外账号"
               removeAriaLabel={(h) => `移除例外 @${h}`}
-              inputClassName="min-w-0 flex-1 rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-500/60 focus:outline-none"
+              inputClassName="min-w-0 flex-1 px-2.5 py-1.5 text-xs"
               submitClassName="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1.5 text-xs font-medium text-amber-200 ring-1 ring-amber-500/35 hover:bg-amber-500/30"
               removeButtonClassName="cursor-pointer rounded-full p-0.5 hover:bg-amber-500/25"
               onAdd={async (norm) => {
