@@ -1,6 +1,7 @@
 import { DEFAULT_BATCH_EXECUTION_STATE, XP_ALARMS } from '@shared/constants';
 import {
   appendAuditEntry,
+  countStagingQueueByStatus,
   getStagingQueueItem,
   incrementDailyUsage,
   listStagingQueue,
@@ -8,7 +9,6 @@ import {
 } from '@shared/db';
 import {
   addHandleToList,
-  countActionableQueueItems,
   getActionWindowCounts,
   getBatchExecutionState,
   getCircuitBreakerState,
@@ -124,8 +124,7 @@ export async function refreshActionBadge(nowMs = Date.now()): Promise<void> {
       return;
     }
 
-    const queueItems = await listStagingQueue();
-    const count = countActionableQueueItems(queueItems);
+    const count = await countStagingQueueByStatus(['pending', 'failed']);
     if (count > 0) {
       await chrome.action.setBadgeText({ text: count > 99 ? '99+' : String(count) });
       if (chrome.action.setBadgeBackgroundColor) {

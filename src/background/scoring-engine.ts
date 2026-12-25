@@ -4,13 +4,9 @@ import {
   NEGATIVE_DIMENSION_IDS,
 } from '@shared/constants';
 import {
-  appendAuditEntry,
-  getAuthorReputation,
-  getTweetDecisionsBatch,
-  incrementDailyUsage,
-  putTweetDecisionsBatch,
-  recordAuthorFlag,
-  upsertStagingQueueItem,
+  type EvaluationFlaggedEvent,
+  commitEvaluationBatch,
+  getEvaluationPreReadBatch,
 } from '@shared/db';
 import { normalizeHandle } from '@shared/storage';
 import type {
@@ -773,9 +769,6 @@ export async function evaluateTweetsPipeline(
   }
 
   const tweetById = new Map(uniqueTweets.map((t) => [t.tweetId, t]));
-  const cachedMap = await getTweetDecisionsBatch(uniqueTweets.map((t) => t.tweetId));
-
-  // Fetch author reputations in parallel for unique authors
   const uniqueHandles = Array.from(
     new Set(
       uniqueTweets
@@ -783,13 +776,11 @@ export async function evaluateTweetsPipeline(
         .filter(Boolean),
     ),
   );
-  const repEntries = await Promise.all(
-    uniqueHandles.map(async (h) => [h, await getAuthorReputation(h)] as const),
+  const { decisions: cachedMap, reputations: repRecord } = await getEvaluationPreReadBatch(
+    uniqueTweets.map((t) => t.tweetId),
+    uniqueHandles,
   );
-  const repMap = new Map<string, AuthorReputation>();
-  for (const [h, rep] of repEntries) {
-    if (rep) repMap.set(h, rep);
-  }
+  const repMap = new Map<string, AuthorReputation>(Object.entries(repRecord));
 
   const finalResults: Record<string, TweetEvaluationResult> = {};
   const toEvaluate: NormalizedTweet[] = [];
@@ -839,9 +830,7 @@ export async function evaluateTweetsPipeline(
   let textInputTokens = 0;
   let imageInputTokens = 0;
   let totalInputTokens = 0;
-  let stagedAuthorsDelta = 0;
-  const newlyStagedHandles: string[] = [];
-  const escalatedHandles: string[] = [];
+  const flaggedEvents: EvaluationFlaggedEvent[] = [];
   const decisionsToPersist: TweetEvaluationResult[] = [...localMuteToCache];
 
   if (toEvaluate.length > 0) {
@@ -929,79 +918,12 @@ export async function evaluateTweetsPipeline(
                 res.primaryDimensionId === 'implausible_tech' ||
                 res.primaryDimensionId === 'rehashed_old_tech';
 
-              const flagRes = await recordAuthorFlag({
-                handle: res.authorHandle,
-                displayName: res.authorDisplayName,
-                userId: res.authorUserId,
+              flaggedEvents.push({
+                result: res,
                 avatarUrl: sourceTweet.author.avatarUrl,
-                reason: res.primaryReason ?? '低质/营销内容',
                 isAiBot,
                 isHype,
-                tweetId: res.tweetId,
-                repeatThreshold: settings.filter.escalation.repeatOffenderThreshold,
-                autoLocalMute:
-                  settings.filter.escalation.enabled && settings.filter.escalation.autoLocalMute,
-                nowMs,
               });
-
-              if (flagRes.justAutoLocalMuted) {
-                res.escalatedAuthor = true;
-                escalatedHandles.push(handleLower);
-                await appendAuditEntry({
-                  timestamp: nowMs,
-                  action: 'local_mute',
-                  handle: res.authorHandle,
-                  handleLower,
-                  userId: res.authorUserId,
-                  tweetId: res.tweetId,
-                  method: 'system',
-                  success: true,
-                  detail: `累犯达到 ${flagRes.reputation.flaggedCount} 次，已自动启用本地屏蔽（$0 API 消耗）`,
-                });
-              }
-
-              const shouldStage =
-                res.action === 'stage_block' ||
-                (settings.filter.escalation.enabled &&
-                  settings.filter.escalation.autoStageForBlock &&
-                  flagRes.crossedThreshold);
-
-              if (shouldStage) {
-                const reason =
-                  flagRes.crossedThreshold && res.action !== 'stage_block'
-                    ? `高频累犯（${flagRes.reputation.flaggedCount} 次）：${res.primaryReason ?? '低质内容'}`
-                    : (res.primaryReason ?? '疑似 AI 自动回复 Bot');
-
-                await upsertStagingQueueItem(
-                  {
-                    handle: res.authorHandle,
-                    userId: res.authorUserId,
-                    displayName: res.authorDisplayName,
-                    avatarUrl: sourceTweet.author.avatarUrl,
-                    reason,
-                    dimensionId: res.primaryDimensionId,
-                    confidence: res.primaryProbability ?? 0.85,
-                    sourceTweetId: res.tweetId,
-                    sourceTweetSnippet: res.tweetSnippet,
-                    flaggedCount: flagRes.reputation.flaggedCount,
-                  },
-                  nowMs,
-                );
-                stagedAuthorsDelta++;
-                newlyStagedHandles.push(handleLower);
-
-                await appendAuditEntry({
-                  timestamp: nowMs,
-                  action: 'stage_enqueue',
-                  handle: res.authorHandle,
-                  handleLower,
-                  userId: res.authorUserId,
-                  tweetId: res.tweetId,
-                  method: 'system',
-                  success: true,
-                  detail: reason,
-                });
-              }
             }
           }
 
@@ -1014,10 +936,6 @@ export async function evaluateTweetsPipeline(
     }
   }
 
-  if (decisionsToPersist.length > 0) {
-    await putTweetDecisionsBatch(decisionsToPersist);
-  }
-
   const decisionInputUsdPer1M =
     GEMINI_API_CONFIG.DECISION_MODELS[settings.api.decisionModel]?.inputUsdPer1M ??
     GEMINI_API_CONFIG.DECISION_PAID_INPUT_USD_PER_1M;
@@ -1026,15 +944,11 @@ export async function evaluateTweetsPipeline(
       ? (totalInputTokens / 1_000_000) * decisionInputUsdPer1M
       : 0;
 
-  if (
-    stage1Calls > 0 ||
-    cacheHits > 0 ||
-    localMuteHits > 0 ||
-    hiddenTweetsDelta > 0 ||
-    aiBotsCaughtDelta > 0 ||
-    stagedAuthorsDelta > 0
-  ) {
-    await incrementDailyUsage({
+  const commitRes = await commitEvaluationBatch({
+    flaggedEvents,
+    escalation: settings.filter.escalation,
+    decisionsToPersist,
+    usageDelta: {
       textInputTokens,
       imageInputTokens,
       stage1Calls,
@@ -1042,14 +956,14 @@ export async function evaluateTweetsPipeline(
       localMuteHits,
       hiddenTweets: hiddenTweetsDelta,
       aiBotsCaught: aiBotsCaughtDelta,
-      stagedAuthors: stagedAuthorsDelta,
       estimatedCostUsd,
-    });
-  }
+    },
+    nowMs,
+  });
 
   return {
     results: finalResults,
-    newlyStagedHandles,
-    escalatedHandles,
+    newlyStagedHandles: commitRes.newlyStagedHandles,
+    escalatedHandles: commitRes.escalatedHandles,
   };
 }

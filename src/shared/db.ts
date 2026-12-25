@@ -15,6 +15,7 @@ import type {
   StagingQueueItem,
   StagingQueueStatus,
   TweetEvaluationResult,
+  VerdictAction,
 } from './types';
 
 // ----------------------------------------------------------------------------
@@ -28,6 +29,7 @@ export interface XPurifyDBSchema extends DBSchema {
     indexes: {
       by_evaluatedAt: number;
       by_author: string;
+      by_action_evaluatedAt: [VerdictAction, number];
     };
   };
   [XP_DB_STORES.FACT_CHECKS]: {
@@ -71,13 +73,20 @@ let dbPromise: Promise<IDBPDatabase<XPurifyDBSchema>> | null = null;
 export function getDb(): Promise<IDBPDatabase<XPurifyDBSchema>> {
   if (!dbPromise) {
     dbPromise = openDB<XPurifyDBSchema>(XP_DB_NAME, XP_DB_VERSION, {
-      upgrade(db) {
-        if (!db.objectStoreNames.contains(XP_DB_STORES.TWEET_DECISIONS)) {
-          const store = db.createObjectStore(XP_DB_STORES.TWEET_DECISIONS, {
-            keyPath: 'tweetId',
-          });
-          store.createIndex('by_evaluatedAt', 'evaluatedAt');
-          store.createIndex('by_author', 'authorHandleLower');
+      upgrade(db, _oldVersion, _newVersion, transaction) {
+        const tweetDecisionsStore = db.objectStoreNames.contains(XP_DB_STORES.TWEET_DECISIONS)
+          ? transaction.objectStore(XP_DB_STORES.TWEET_DECISIONS)
+          : db.createObjectStore(XP_DB_STORES.TWEET_DECISIONS, {
+              keyPath: 'tweetId',
+            });
+        if (!tweetDecisionsStore.indexNames.contains('by_evaluatedAt')) {
+          tweetDecisionsStore.createIndex('by_evaluatedAt', 'evaluatedAt');
+        }
+        if (!tweetDecisionsStore.indexNames.contains('by_author')) {
+          tweetDecisionsStore.createIndex('by_author', 'authorHandleLower');
+        }
+        if (!tweetDecisionsStore.indexNames.contains('by_action_evaluatedAt')) {
+          tweetDecisionsStore.createIndex('by_action_evaluatedAt', ['action', 'evaluatedAt']);
         }
 
         if (!db.objectStoreNames.contains(XP_DB_STORES.FACT_CHECKS)) {
@@ -202,17 +211,44 @@ export async function getRecentEvaluations(limit = 50): Promise<TweetEvaluationR
 }
 
 export async function getRecentHiddenEvaluations(limit = 50): Promise<TweetEvaluationResult[]> {
+  if (limit <= 0) return [];
   const db = await getDb();
   const tx = db.transaction(XP_DB_STORES.TWEET_DECISIONS, 'readonly');
-  const index = tx.store.index('by_evaluatedAt');
+  const index = tx.store.index('by_action_evaluatedAt');
+
+  const collapseRange = IDBKeyRange.bound(['collapse', -Infinity], ['collapse', Infinity]);
+  const stageBlockRange = IDBKeyRange.bound(['stage_block', -Infinity], ['stage_block', Infinity]);
+
+  let [collapseCursor, stageBlockCursor] = await Promise.all([
+    index.openCursor(collapseRange, 'prev'),
+    index.openCursor(stageBlockRange, 'prev'),
+  ]);
+
   const results: TweetEvaluationResult[] = [];
-  let cursor = await index.openCursor(null, 'prev');
-  while (cursor && results.length < limit) {
-    if (cursor.value.action === 'collapse' || cursor.value.action === 'stage_block') {
-      results.push(cursor.value);
+  while (results.length < limit && (collapseCursor || stageBlockCursor)) {
+    let pickCollapse: boolean;
+    if (!stageBlockCursor) {
+      pickCollapse = true;
+    } else if (!collapseCursor) {
+      pickCollapse = false;
+    } else {
+      const a = collapseCursor.value;
+      const b = stageBlockCursor.value;
+      pickCollapse =
+        a.evaluatedAt !== b.evaluatedAt
+          ? a.evaluatedAt > b.evaluatedAt
+          : a.tweetId > b.tweetId;
     }
-    cursor = await cursor.continue();
+
+    if (pickCollapse && collapseCursor) {
+      results.push(collapseCursor.value);
+      collapseCursor = results.length < limit ? await collapseCursor.continue() : null;
+    } else if (stageBlockCursor) {
+      results.push(stageBlockCursor.value);
+      stageBlockCursor = results.length < limit ? await stageBlockCursor.continue() : null;
+    }
   }
+
   await tx.done;
   return results;
 }
@@ -270,6 +306,72 @@ export async function getAuthorReputation(
   return db.get(XP_DB_STORES.AUTHOR_REPUTATION, key);
 }
 
+export async function getAuthorReputationsBatch(
+  handles: string[],
+): Promise<Record<string, AuthorReputation>> {
+  const uniqueHandles = Array.from(new Set(handles.map(normalizeHandle).filter(Boolean)));
+  if (uniqueHandles.length === 0) return {};
+
+  const db = await getDb();
+  const tx = db.transaction(XP_DB_STORES.AUTHOR_REPUTATION, 'readonly');
+  const entries = await Promise.all(uniqueHandles.map((h) => tx.store.get(h)));
+  await tx.done;
+
+  const out: Record<string, AuthorReputation> = {};
+  for (const rep of entries) {
+    if (rep) {
+      out[rep.handleLower] = rep;
+    }
+  }
+  return out;
+}
+
+export interface EvaluationPreReadBatchResult {
+  decisions: Record<string, TweetEvaluationResult>;
+  reputations: Record<string, AuthorReputation>;
+}
+
+export async function getEvaluationPreReadBatch(
+  tweetIds: string[],
+  handles: string[],
+): Promise<EvaluationPreReadBatchResult> {
+  const uniqueIds = Array.from(new Set(tweetIds.filter(Boolean)));
+  const uniqueHandles = Array.from(new Set(handles.map(normalizeHandle).filter(Boolean)));
+  if (uniqueIds.length === 0 && uniqueHandles.length === 0) {
+    return { decisions: {}, reputations: {} };
+  }
+
+  const db = await getDb();
+  const tx = db.transaction(
+    [XP_DB_STORES.TWEET_DECISIONS, XP_DB_STORES.AUTHOR_REPUTATION],
+    'readonly',
+  );
+  const decisionsStore = tx.objectStore(XP_DB_STORES.TWEET_DECISIONS);
+  const repStore = tx.objectStore(XP_DB_STORES.AUTHOR_REPUTATION);
+
+  const [decisionEntries, repEntries] = await Promise.all([
+    Promise.all(uniqueIds.map((id) => decisionsStore.get(id))),
+    Promise.all(uniqueHandles.map((h) => repStore.get(h))),
+  ]);
+  await tx.done;
+
+  const decisions: Record<string, TweetEvaluationResult> = {};
+  for (const item of decisionEntries) {
+    if (item) {
+      decisions[item.tweetId] = item;
+    }
+  }
+
+  const reputations: Record<string, AuthorReputation> = {};
+  for (const rep of repEntries) {
+    if (rep) {
+      reputations[rep.handleLower] = rep;
+    }
+  }
+
+  return { decisions, reputations };
+}
+
 export async function putAuthorReputation(rep: AuthorReputation): Promise<void> {
   const db = await getDb();
   await db.put(XP_DB_STORES.AUTHOR_REPUTATION, {
@@ -298,19 +400,12 @@ export interface RecordAuthorFlagResult {
   justAutoLocalMuted: boolean;
 }
 
-export async function recordAuthorFlag(
+function computeNextAuthorReputation(
+  existing: AuthorReputation | undefined,
+  handleLower: string,
   params: RecordAuthorFlagParams,
-): Promise<RecordAuthorFlagResult> {
-  const handleLower = normalizeHandle(params.handle);
-  if (!handleLower) {
-    throw new Error('Cannot record author flag for empty handle');
-  }
-
-  const now = params.nowMs ?? Date.now();
-  const db = await getDb();
-  const tx = db.transaction(XP_DB_STORES.AUTHOR_REPUTATION, 'readwrite');
-  const existing = await tx.store.get(handleLower);
-
+  now: number,
+): RecordAuthorFlagResult {
   const prevFlagged = existing?.flaggedCount ?? 0;
   const prevAutoMuted = existing?.autoLocalMuted ?? false;
   const nextFlagged = prevFlagged + 1;
@@ -342,14 +437,31 @@ export async function recordAuthorFlag(
     lastTweetId: params.tweetId ?? existing?.lastTweetId,
   };
 
-  await tx.store.put(updated);
-  await tx.done;
-
   return {
     reputation: updated,
     crossedThreshold,
     justAutoLocalMuted,
   };
+}
+
+export async function recordAuthorFlag(
+  params: RecordAuthorFlagParams,
+): Promise<RecordAuthorFlagResult> {
+  const handleLower = normalizeHandle(params.handle);
+  if (!handleLower) {
+    throw new Error('Cannot record author flag for empty handle');
+  }
+
+  const now = params.nowMs ?? Date.now();
+  const db = await getDb();
+  const tx = db.transaction(XP_DB_STORES.AUTHOR_REPUTATION, 'readwrite');
+  const existing = await tx.store.get(handleLower);
+  const result = computeNextAuthorReputation(existing, handleLower, params, now);
+
+  await tx.store.put(result.reputation);
+  await tx.done;
+
+  return result;
 }
 
 export async function recordAuthorTrust(params: {
@@ -424,33 +536,57 @@ export async function listStagingQueue(
   statusFilter?: StagingQueueStatus[],
 ): Promise<StagingQueueItem[]> {
   const db = await getDb();
-  const all = await db.getAll(XP_DB_STORES.STAGING_QUEUE);
-  const filtered =
-    statusFilter && statusFilter.length > 0
-      ? all.filter((item) => statusFilter.includes(item.status))
-      : all;
-  return filtered.sort((a, b) => b.updatedAt - a.updatedAt);
-}
-
-export async function upsertStagingQueueItem(
-  input: StageAuthorInput,
-  nowMs = Date.now(),
-): Promise<StagingQueueItem> {
-  const handleLower = normalizeHandle(input.handle);
-  if (!handleLower) {
-    throw new Error('Cannot enqueue staging item with empty handle');
+  if (!statusFilter || statusFilter.length === 0) {
+    const all = await db.getAll(XP_DB_STORES.STAGING_QUEUE);
+    return all.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  const db = await getDb();
-  const tx = db.transaction(XP_DB_STORES.STAGING_QUEUE, 'readwrite');
-  const existing = await tx.store.get(handleLower);
+  const uniqueStatuses = Array.from(new Set(statusFilter));
+  const tx = db.transaction(XP_DB_STORES.STAGING_QUEUE, 'readonly');
+  const index = tx.store.index('by_status');
+  const groups = await Promise.all(uniqueStatuses.map((status) => index.getAll(status)));
+  await tx.done;
 
+  const merged: StagingQueueItem[] = [];
+  for (const group of groups) {
+    for (const item of group) {
+      merged.push(item);
+    }
+  }
+  return merged.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export async function countStagingQueueByStatus(
+  statuses: StagingQueueStatus[],
+): Promise<number> {
+  const uniqueStatuses = Array.from(new Set(statuses));
+  if (uniqueStatuses.length === 0) return 0;
+
+  const db = await getDb();
+  const tx = db.transaction(XP_DB_STORES.STAGING_QUEUE, 'readonly');
+  const index = tx.store.index('by_status');
+  const counts = await Promise.all(uniqueStatuses.map((status) => index.count(status)));
+  await tx.done;
+
+  let total = 0;
+  for (const c of counts) {
+    total += c;
+  }
+  return total;
+}
+
+function computeNextStagingQueueItem(
+  existing: StagingQueueItem | undefined,
+  handleLower: string,
+  input: StageAuthorInput,
+  nowMs: number,
+): StagingQueueItem {
   const isTerminal =
     existing && (existing.status === 'blocked' || existing.status === 'muted');
   const nextStatus: StagingQueueStatus =
     input.status ?? (isTerminal ? existing.status : 'pending');
 
-  const item: StagingQueueItem = {
+  return {
     handleLower,
     userId: input.userId || existing?.userId,
     handle: input.handle.replace(/^@+/, '') || existing?.handle || handleLower,
@@ -468,6 +604,21 @@ export async function upsertStagingQueueItem(
     executedAt: existing?.executedAt,
     lastError: nextStatus === 'pending' ? undefined : existing?.lastError,
   };
+}
+
+export async function upsertStagingQueueItem(
+  input: StageAuthorInput,
+  nowMs = Date.now(),
+): Promise<StagingQueueItem> {
+  const handleLower = normalizeHandle(input.handle);
+  if (!handleLower) {
+    throw new Error('Cannot enqueue staging item with empty handle');
+  }
+
+  const db = await getDb();
+  const tx = db.transaction(XP_DB_STORES.STAGING_QUEUE, 'readwrite');
+  const existing = await tx.store.get(handleLower);
+  const item = computeNextStagingQueueItem(existing, handleLower, input, nowMs);
 
   await tx.store.put(item);
   await tx.done;
@@ -544,22 +695,75 @@ export async function listRecentAuditEntries(limit = 50): Promise<ActionAuditEnt
 }
 
 export async function pruneAuditLog(maxEntries = 500): Promise<number> {
+  const keepCount = Math.max(0, Math.floor(maxEntries));
   const db = await getDb();
   const tx = db.transaction(XP_DB_STORES.ACTION_AUDIT_LOG, 'readwrite');
-  const index = tx.store.index('by_timestamp');
-  let cursor = await index.openCursor(null, 'prev');
-  let seen = 0;
-  let deleted = 0;
-  while (cursor) {
-    seen++;
-    if (seen > maxEntries) {
-      await cursor.delete();
-      deleted++;
+  if (keepCount === 0) {
+    const count = await tx.store.count();
+    if (count > 0) {
+      await tx.store.clear();
     }
+    await tx.done;
+    return count;
+  }
+
+  const index = tx.store.index('by_timestamp');
+  let cursor = await index.openKeyCursor(null, 'prev');
+  if (!cursor) {
+    await tx.done;
+    return 0;
+  }
+
+  cursor = await cursor.advance(keepCount);
+  if (!cursor) {
+    await tx.done;
+    return 0;
+  }
+
+  const cutoffTimestamp = cursor.key;
+  const keysToDelete: number[] = [];
+  while (cursor && cursor.key === cutoffTimestamp) {
+    keysToDelete.push(cursor.primaryKey);
     cursor = await cursor.continue();
   }
+
+  if (cursor) {
+    const olderKeys = await index.getAllKeys(IDBKeyRange.upperBound(cutoffTimestamp, true));
+    for (const pk of olderKeys) {
+      keysToDelete.push(pk);
+    }
+  }
+
+  if (keysToDelete.length > 0) {
+    keysToDelete.sort((a, b) => a - b);
+    const deletePromises: Array<Promise<void>> = [];
+    let rangeStart = keysToDelete[0]!;
+    let rangeEnd = rangeStart;
+
+    for (let i = 1; i < keysToDelete.length; i++) {
+      const pk = keysToDelete[i]!;
+      if (Number.isInteger(rangeEnd) && Number.isInteger(pk) && pk === rangeEnd + 1) {
+        rangeEnd = pk;
+      } else {
+        deletePromises.push(
+          rangeStart === rangeEnd
+            ? tx.store.delete(rangeStart)
+            : tx.store.delete(IDBKeyRange.bound(rangeStart, rangeEnd)),
+        );
+        rangeStart = pk;
+        rangeEnd = pk;
+      }
+    }
+    deletePromises.push(
+      rangeStart === rangeEnd
+        ? tx.store.delete(rangeStart)
+        : tx.store.delete(IDBKeyRange.bound(rangeStart, rangeEnd)),
+    );
+    await Promise.all(deletePromises);
+  }
+
   await tx.done;
-  return deleted;
+  return keysToDelete.length;
 }
 
 // ----------------------------------------------------------------------------
@@ -582,35 +786,269 @@ export async function getDailyUsage(dateKey = getLocalDateKey()): Promise<DailyU
     : createEmptyDailyUsage(dateKey);
 }
 
+function computeNextDailyUsage(
+  existing: DailyUsageStats | undefined,
+  delta: Partial<Omit<DailyUsageStats, 'date'>>,
+  dateKey: string,
+): DailyUsageStats {
+  const base = existing ?? createEmptyDailyUsage(dateKey);
+  return {
+    date: dateKey,
+    textInputTokens: base.textInputTokens + (delta.textInputTokens ?? 0),
+    imageInputTokens: base.imageInputTokens + (delta.imageInputTokens ?? 0),
+    stage1Calls: base.stage1Calls + (delta.stage1Calls ?? 0),
+    stage2Calls: base.stage2Calls + (delta.stage2Calls ?? 0),
+    cacheHits: base.cacheHits + (delta.cacheHits ?? 0),
+    localMuteHits: base.localMuteHits + (delta.localMuteHits ?? 0),
+    hiddenTweets: base.hiddenTweets + (delta.hiddenTweets ?? 0),
+    aiBotsCaught: (base.aiBotsCaught ?? 0) + (delta.aiBotsCaught ?? 0),
+    stagedAuthors: base.stagedAuthors + (delta.stagedAuthors ?? 0),
+    nativeBlocksExecuted: base.nativeBlocksExecuted + (delta.nativeBlocksExecuted ?? 0),
+    nativeMutesExecuted: base.nativeMutesExecuted + (delta.nativeMutesExecuted ?? 0),
+    estimatedCostUsd: Number(
+      (base.estimatedCostUsd + (delta.estimatedCostUsd ?? 0)).toFixed(6),
+    ),
+  };
+}
+
 export async function incrementDailyUsage(
   delta: Partial<Omit<DailyUsageStats, 'date'>>,
   dateKey = getLocalDateKey(),
 ): Promise<DailyUsageStats> {
   const db = await getDb();
   const tx = db.transaction(XP_DB_STORES.DAILY_USAGE, 'readwrite');
-  const existing = (await tx.store.get(dateKey)) ?? createEmptyDailyUsage(dateKey);
-
-  const updated: DailyUsageStats = {
-    date: dateKey,
-    textInputTokens: existing.textInputTokens + (delta.textInputTokens ?? 0),
-    imageInputTokens: existing.imageInputTokens + (delta.imageInputTokens ?? 0),
-    stage1Calls: existing.stage1Calls + (delta.stage1Calls ?? 0),
-    stage2Calls: existing.stage2Calls + (delta.stage2Calls ?? 0),
-    cacheHits: existing.cacheHits + (delta.cacheHits ?? 0),
-    localMuteHits: existing.localMuteHits + (delta.localMuteHits ?? 0),
-    hiddenTweets: existing.hiddenTweets + (delta.hiddenTweets ?? 0),
-    aiBotsCaught: (existing.aiBotsCaught ?? 0) + (delta.aiBotsCaught ?? 0),
-    stagedAuthors: existing.stagedAuthors + (delta.stagedAuthors ?? 0),
-    nativeBlocksExecuted: existing.nativeBlocksExecuted + (delta.nativeBlocksExecuted ?? 0),
-    nativeMutesExecuted: existing.nativeMutesExecuted + (delta.nativeMutesExecuted ?? 0),
-    estimatedCostUsd: Number(
-      (existing.estimatedCostUsd + (delta.estimatedCostUsd ?? 0)).toFixed(6),
-    ),
-  };
+  const existing = await tx.store.get(dateKey);
+  const updated = computeNextDailyUsage(existing, delta, dateKey);
 
   await tx.store.put(updated);
   await tx.done;
   return updated;
+}
+
+// ----------------------------------------------------------------------------
+// 7. Batched Post-Evaluation Commit
+// ----------------------------------------------------------------------------
+
+export interface EvaluationFlaggedEvent {
+  result: TweetEvaluationResult;
+  avatarUrl?: string;
+  isAiBot?: boolean;
+  isHype?: boolean;
+}
+
+export interface CommitEvaluationBatchParams {
+  flaggedEvents: EvaluationFlaggedEvent[];
+  escalation: {
+    enabled: boolean;
+    repeatOffenderThreshold: number;
+    autoLocalMute: boolean;
+    autoStageForBlock: boolean;
+  };
+  decisionsToPersist: TweetEvaluationResult[];
+  usageDelta?: Partial<Omit<DailyUsageStats, 'date'>>;
+  nowMs: number;
+  dateKey?: string;
+}
+
+export interface CommitEvaluationBatchResult {
+  newlyStagedHandles: string[];
+  escalatedHandles: string[];
+  stagedAuthorsDelta: number;
+}
+
+export async function commitEvaluationBatch(
+  params: CommitEvaluationBatchParams,
+): Promise<CommitEvaluationBatchResult> {
+  const baseUsage = params.usageDelta;
+  const hasBaseUsage = Boolean(
+    baseUsage &&
+      ((baseUsage.stage1Calls ?? 0) > 0 ||
+        (baseUsage.cacheHits ?? 0) > 0 ||
+        (baseUsage.localMuteHits ?? 0) > 0 ||
+        (baseUsage.hiddenTweets ?? 0) > 0 ||
+        (baseUsage.aiBotsCaught ?? 0) > 0 ||
+        (baseUsage.stagedAuthors ?? 0) > 0),
+  );
+
+  if (
+    params.flaggedEvents.length === 0 &&
+    params.decisionsToPersist.length === 0 &&
+    !hasBaseUsage
+  ) {
+    return { newlyStagedHandles: [], escalatedHandles: [], stagedAuthorsDelta: 0 };
+  }
+
+  const dateKey = params.dateKey ?? getLocalDateKey();
+  const uniqueFlaggedHandles = Array.from(
+    new Set(
+      params.flaggedEvents
+        .map((e) => normalizeHandle(e.result.authorHandleLower || e.result.authorHandle))
+        .filter(Boolean),
+    ),
+  );
+
+  const db = await getDb();
+  const tx = db.transaction(
+    [
+      XP_DB_STORES.AUTHOR_REPUTATION,
+      XP_DB_STORES.STAGING_QUEUE,
+      XP_DB_STORES.ACTION_AUDIT_LOG,
+      XP_DB_STORES.TWEET_DECISIONS,
+      XP_DB_STORES.DAILY_USAGE,
+    ],
+    'readwrite',
+  );
+
+  const repStore = tx.objectStore(XP_DB_STORES.AUTHOR_REPUTATION);
+  const stagingStore = tx.objectStore(XP_DB_STORES.STAGING_QUEUE);
+  const auditStore = tx.objectStore(XP_DB_STORES.ACTION_AUDIT_LOG);
+  const decisionsStore = tx.objectStore(XP_DB_STORES.TWEET_DECISIONS);
+  const usageStore = tx.objectStore(XP_DB_STORES.DAILY_USAGE);
+
+  const [existingReps, existingStaging, existingUsage] = await Promise.all([
+    Promise.all(uniqueFlaggedHandles.map((h) => repStore.get(h))),
+    Promise.all(uniqueFlaggedHandles.map((h) => stagingStore.get(h))),
+    hasBaseUsage || uniqueFlaggedHandles.length > 0 ? usageStore.get(dateKey) : Promise.resolve(undefined),
+  ]);
+
+  const repCache = new Map<string, AuthorReputation | undefined>();
+  const stagingCache = new Map<string, StagingQueueItem | undefined>();
+  for (let i = 0; i < uniqueFlaggedHandles.length; i++) {
+    const handle = uniqueFlaggedHandles[i]!;
+    repCache.set(handle, existingReps[i]);
+    stagingCache.set(handle, existingStaging[i]);
+  }
+
+  const dirtyReps = new Map<string, AuthorReputation>();
+  const dirtyStaging = new Map<string, StagingQueueItem>();
+  const auditEntriesToAdd: ActionAuditEntry[] = [];
+  const newlyStagedHandles: string[] = [];
+  const escalatedHandles: string[] = [];
+  let stagedAuthorsDelta = 0;
+
+  for (const event of params.flaggedEvents) {
+    const res = event.result;
+    const handleLower = normalizeHandle(res.authorHandleLower || res.authorHandle);
+    if (!handleLower) continue;
+
+    const flagRes = computeNextAuthorReputation(
+      repCache.get(handleLower),
+      handleLower,
+      {
+        handle: res.authorHandle,
+        displayName: res.authorDisplayName,
+        userId: res.authorUserId,
+        avatarUrl: event.avatarUrl,
+        reason: res.primaryReason ?? '低质/营销内容',
+        isAiBot: event.isAiBot,
+        isHype: event.isHype,
+        tweetId: res.tweetId,
+        repeatThreshold: params.escalation.repeatOffenderThreshold,
+        autoLocalMute: params.escalation.enabled && params.escalation.autoLocalMute,
+        nowMs: params.nowMs,
+      },
+      params.nowMs,
+    );
+
+    repCache.set(handleLower, flagRes.reputation);
+    dirtyReps.set(handleLower, flagRes.reputation);
+
+    if (flagRes.justAutoLocalMuted) {
+      res.escalatedAuthor = true;
+      escalatedHandles.push(handleLower);
+      auditEntriesToAdd.push({
+        timestamp: params.nowMs,
+        action: 'local_mute',
+        handle: res.authorHandle,
+        handleLower,
+        userId: res.authorUserId,
+        tweetId: res.tweetId,
+        method: 'system',
+        success: true,
+        detail: `累犯达到 ${flagRes.reputation.flaggedCount} 次，已自动启用本地屏蔽（$0 API 消耗）`,
+      });
+    }
+
+    const shouldStage =
+      res.action === 'stage_block' ||
+      (params.escalation.enabled &&
+        params.escalation.autoStageForBlock &&
+        flagRes.crossedThreshold);
+
+    if (shouldStage) {
+      const reason =
+        flagRes.crossedThreshold && res.action !== 'stage_block'
+          ? `高频累犯（${flagRes.reputation.flaggedCount} 次）：${res.primaryReason ?? '低质内容'}`
+          : (res.primaryReason ?? '疑似 AI 自动回复 Bot');
+
+      const nextStaging = computeNextStagingQueueItem(
+        stagingCache.get(handleLower),
+        handleLower,
+        {
+          handle: res.authorHandle,
+          userId: res.authorUserId,
+          displayName: res.authorDisplayName,
+          avatarUrl: event.avatarUrl,
+          reason,
+          dimensionId: res.primaryDimensionId,
+          confidence: res.primaryProbability ?? 0.85,
+          sourceTweetId: res.tweetId,
+          sourceTweetSnippet: res.tweetSnippet,
+          flaggedCount: flagRes.reputation.flaggedCount,
+        },
+        params.nowMs,
+      );
+
+      stagingCache.set(handleLower, nextStaging);
+      dirtyStaging.set(handleLower, nextStaging);
+      stagedAuthorsDelta++;
+      newlyStagedHandles.push(handleLower);
+
+      auditEntriesToAdd.push({
+        timestamp: params.nowMs,
+        action: 'stage_enqueue',
+        handle: res.authorHandle,
+        handleLower,
+        userId: res.authorUserId,
+        tweetId: res.tweetId,
+        method: 'system',
+        success: true,
+        detail: reason,
+      });
+    }
+  }
+
+  const writePromises: Array<Promise<unknown>> = [];
+  for (const rep of dirtyReps.values()) {
+    writePromises.push(repStore.put(rep));
+  }
+  for (const item of dirtyStaging.values()) {
+    writePromises.push(stagingStore.put(item));
+  }
+  for (const entry of auditEntriesToAdd) {
+    writePromises.push(auditStore.add(entry));
+  }
+  for (const decision of params.decisionsToPersist) {
+    writePromises.push(decisionsStore.put(decision));
+  }
+
+  if (hasBaseUsage || stagedAuthorsDelta > 0) {
+    const mergedUsageDelta: Partial<Omit<DailyUsageStats, 'date'>> = {
+      ...baseUsage,
+      stagedAuthors: (baseUsage?.stagedAuthors ?? 0) + stagedAuthorsDelta,
+    };
+    const updatedUsage = computeNextDailyUsage(existingUsage, mergedUsageDelta, dateKey);
+    writePromises.push(usageStore.put(updatedUsage));
+  }
+
+  await Promise.all(writePromises);
+  await tx.done;
+
+  return {
+    newlyStagedHandles,
+    escalatedHandles,
+    stagedAuthorsDelta,
+  };
 }
 
 export async function getRecentDailyUsage(days = 7, nowMs = Date.now()): Promise<DailyUsageStats[]> {
