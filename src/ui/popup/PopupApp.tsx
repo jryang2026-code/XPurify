@@ -11,7 +11,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { INTENSITY_PRESET_CONFIGS } from '@shared/constants';
-import { buildIntensityPresetPatch, isCircuitBreakerActive } from '@shared/storage';
+import {
+  buildIntensityPresetPatch,
+  countActionableQueueItems,
+  isCircuitBreakerActive,
+} from '@shared/storage';
 import type { FilterIntensityPreset } from '@shared/types';
 import {
   ApiKeyMissingBanner,
@@ -26,7 +30,7 @@ import {
   queryActiveTabTarget,
   type ActiveTabTarget,
 } from '@ui/shared/runtime';
-import { useDashboard } from '@ui/shared/useDashboard';
+import { useDashboard, type MutationOutcome } from '@ui/shared/useDashboard';
 
 export function PopupApp() {
   const { snapshot, loading, error, refresh, updateSettings, toggleEnabled, resetCircuitBreaker } =
@@ -52,9 +56,7 @@ export function PopupApp() {
   const settings = snapshot?.settings;
   const hasApiKey = Boolean(settings?.api.geminiApiKey.trim());
   const apiTier = settings?.api.apiTier ?? 'paid';
-  const pendingQueueCount = snapshot
-    ? snapshot.stagingQueue.filter((item) => item.status === 'pending').length
-    : 0;
+  const pendingQueueCount = snapshot ? countActionableQueueItems(snapshot.stagingQueue) : 0;
   const todayHidden = snapshot?.todayStats.hiddenTweets ?? 0;
   const todayCost = snapshot?.todayStats.estimatedCostUsd ?? 0;
   const savedCalls = snapshot
@@ -84,6 +86,17 @@ export function PopupApp() {
     setResettingBreaker(false);
     if (!res.ok && res.error) {
       setActionError(res.error);
+    }
+  };
+
+  const runSettingsMutation = async (
+    action: () => Promise<MutationOutcome>,
+    fallbackError: string,
+  ) => {
+    setActionError(null);
+    const res = await action();
+    if (!res.ok) {
+      setActionError(res.error || fallbackError);
     }
   };
 
@@ -133,7 +146,7 @@ export function PopupApp() {
             label="切换 XPurify 总开关"
             testId="popup-master-toggle"
             onChange={() => {
-              void toggleEnabled();
+              void runSettingsMutation(() => toggleEnabled(), '切换总开关失败');
             }}
           />
         </div>
@@ -182,7 +195,11 @@ export function PopupApp() {
 
             {/* Action Error */}
             {actionError ? (
-              <div className="rounded-lg border border-rose-500/35 bg-rose-950/50 px-2.5 py-1.5 text-[11px] text-rose-200">
+              <div
+                role="alert"
+                data-testid="popup-action-error"
+                className="rounded-lg border border-rose-500/35 bg-rose-950/50 px-2.5 py-1.5 text-[11px] text-rose-200"
+              >
                 {actionError}
               </div>
             ) : null}
@@ -272,7 +289,12 @@ export function PopupApp() {
                         type="button"
                         data-testid={`popup-intensity-${presetId}`}
                         aria-pressed={selected}
-                        onClick={() => void updateSettings(buildIntensityPresetPatch(presetId))}
+                        onClick={() =>
+                          void runSettingsMutation(
+                            () => updateSettings(buildIntensityPresetPatch(presetId)),
+                            '切换净化强度失败',
+                          )
+                        }
                         className={`cursor-pointer rounded-md py-1 text-[11px] font-medium transition ${
                           selected
                             ? 'bg-[#1D9BF0]/22 text-sky-200 ring-1 ring-[#1D9BF0]/45'
@@ -302,7 +324,12 @@ export function PopupApp() {
                   checked={settings.filter.scope.scanForYou}
                   label="For You 首页开关"
                   testId="toggle-scan-for-you"
-                  onChange={(next) => void updateSettings({ filter: { scope: { scanForYou: next } } })}
+                  onChange={(next) =>
+                    void runSettingsMutation(
+                      () => updateSettings({ filter: { scope: { scanForYou: next } } }),
+                      '更新首页扫描开关失败',
+                    )
+                  }
                 />
               </div>
 
@@ -319,7 +346,12 @@ export function PopupApp() {
                   checked={settings.filter.scope.scanReplies}
                   label="推文回复区开关"
                   testId="toggle-scan-replies"
-                  onChange={(next) => void updateSettings({ filter: { scope: { scanReplies: next } } })}
+                  onChange={(next) =>
+                    void runSettingsMutation(
+                      () => updateSettings({ filter: { scope: { scanReplies: next } } }),
+                      '更新回复区扫描开关失败',
+                    )
+                  }
                 />
               </div>
 
@@ -347,9 +379,13 @@ export function PopupApp() {
                   label="低清审图开关"
                   testId="toggle-image-vision"
                   onChange={(next) =>
-                    void updateSettings({
-                      api: { imageResolution: next ? 'low' : 'off' },
-                    })
+                    void runSettingsMutation(
+                      () =>
+                        updateSettings({
+                          api: { imageResolution: next ? 'low' : 'off' },
+                        }),
+                      '更新审图设置失败',
+                    )
                   }
                 />
               </div>

@@ -17,6 +17,9 @@ import type {
 } from '@shared/types';
 import {
   EmptyState,
+  FormInput,
+  FormSelect,
+  FormTextarea,
   ProbabilityPill,
   SectionCard,
   ToggleSwitch,
@@ -243,13 +246,13 @@ export function CustomRulesSection({
               <label className="mb-1 block text-[11px] font-medium text-slate-300">
                 规则名称
               </label>
-              <input
+              <FormInput
                 type="text"
                 value={name}
                 data-testid="input-rule-name"
                 onChange={(e) => setName(e.target.value)}
                 placeholder="例如：过滤卖课引流贴"
-                className="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
+                className="w-full px-3 py-2 text-xs"
               />
             </div>
 
@@ -257,15 +260,15 @@ export function CustomRulesSection({
               <label className="mb-1 block text-[11px] font-medium text-slate-300">
                 触发动作
               </label>
-              <select
+              <FormSelect
                 value={action}
                 data-testid="select-rule-action"
                 onChange={(e) => setAction(e.target.value as DimensionAction)}
-                className="w-full rounded-lg border border-slate-700/90 bg-[#0B0F14] px-2.5 py-2 text-xs text-slate-100 focus:border-[#1D9BF0] focus:outline-none"
+                className="w-full px-2.5 py-2 text-xs"
               >
                 <option value="collapse">仅折叠</option>
                 <option value="stage_block">折叠并入拉黑队列</option>
-              </select>
+              </FormSelect>
             </div>
           </div>
 
@@ -273,13 +276,13 @@ export function CustomRulesSection({
             <label className="mb-1 block text-[11px] font-medium text-slate-300">
               自然语言判定描述（直接编译为 noul 判定问题）
             </label>
-            <textarea
+            <FormTextarea
               rows={3}
               value={instruction}
               data-testid="input-rule-instruction"
               onChange={(e) => setInstruction(e.target.value)}
               placeholder="例如：判断该推文是否在贩卖 AI 焦虑、推销付费提示词或要求评论关键词领资料..."
-              className="w-full resize-y rounded-lg border border-slate-700/90 bg-[#0B0F14] px-3 py-2 text-xs leading-relaxed text-slate-100 placeholder-slate-500 focus:border-[#1D9BF0] focus:outline-none"
+              className="w-full resize-y px-3 py-2 text-xs leading-relaxed"
             />
           </div>
 

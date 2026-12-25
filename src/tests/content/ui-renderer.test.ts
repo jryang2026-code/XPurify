@@ -455,6 +455,95 @@ describe('ui-renderer & virtualizer safety', () => {
     expect(vividAdPill.classList.contains('xp-pill-calm-ad')).toBe(false);
     expect(vividAdPill.textContent).toContain('推广广告');
   });
+
+  it('toggles article.inert across hidden/expanded/kept/cleared states and sets ARIA attributes on expand and close buttons', () => {
+    const { cell, article } = createTweetCellDom('777888', 'A11yAuthor');
+    const callbacks = makeCallbacks();
+    const tweet = makeSampleTweet({ tweetId: '777888' });
+    const evaluation = makeFlaggedEvaluation({ tweetId: '777888' });
+
+    // 1. Collapsed across all three hidden modes -> article.inert === true
+    for (const displayMode of ['slim_pill', 'blur_tag', 'full_hide'] as const) {
+      renderTweetCell({
+        cell,
+        article,
+        tweet,
+        evaluation,
+        displayMode,
+        expanded: false,
+        callbacks,
+      });
+      expect(article.inert).toBe(true);
+
+      if (displayMode !== 'full_hide') {
+        const expandBtn = cell.querySelector<HTMLButtonElement>('[data-xp-action="toggle-expand"]');
+        expect(expandBtn).not.toBeNull();
+        expect(expandBtn?.getAttribute('aria-expanded')).toBe('false');
+      }
+    }
+
+    // 2. Expanded -> article.inert resets to false and expandBtn sets aria-expanded="true"
+    renderTweetCell({
+      cell,
+      article,
+      tweet,
+      evaluation,
+      displayMode: 'slim_pill',
+      expanded: true,
+      callbacks,
+    });
+    expect(article.inert).toBe(false);
+    const collapseBtn = cell.querySelector<HTMLButtonElement>('[data-xp-action="toggle-expand"]');
+    expect(collapseBtn?.getAttribute('aria-expanded')).toBe('true');
+
+    // 3. DOM recycling: collapse again, then re-render as kept tweet -> article.inert resets to false
+    renderTweetCell({
+      cell,
+      article,
+      tweet,
+      evaluation,
+      displayMode: 'blur_tag',
+      expanded: false,
+      callbacks,
+    });
+    expect(article.inert).toBe(true);
+
+    renderTweetCell({
+      cell,
+      article,
+      tweet,
+      evaluation: { ...evaluation, action: 'keep' },
+      displayMode: 'blur_tag',
+      expanded: false,
+      factCheckState: {
+        status: 'loading',
+      },
+      callbacks,
+    });
+    expect(article.inert).toBe(false);
+
+    // 4. Fact-check card close button sets aria-label and hides decorative '×' glyph from AT
+    const closeBtn = cell.querySelector<HTMLButtonElement>('[data-xp-action="fact-check-close"]');
+    expect(closeBtn).not.toBeNull();
+    expect(closeBtn?.getAttribute('aria-label')).toBe('关闭核查卡片');
+    expect(closeBtn?.textContent).toBe('×');
+    const closeGlyph = closeBtn?.querySelector('span[aria-hidden="true"]');
+    expect(closeGlyph?.textContent).toBe('×');
+
+    // 5. clearCellUi resets article.inert to false
+    renderTweetCell({
+      cell,
+      article,
+      tweet,
+      evaluation,
+      displayMode: 'full_hide',
+      expanded: false,
+      callbacks,
+    });
+    expect(article.inert).toBe(true);
+    clearCellUi(cell);
+    expect(article.inert).toBe(false);
+  });
 });
 
 describe('dom-extractor route detection & fallback extraction', () => {
@@ -747,5 +836,73 @@ describe('dom-extractor route detection & fallback extraction', () => {
     expect(focal).toEqual({ authorHandle: 'MakerDev', tweetId: '2026999' });
     const opReply = extractTweetFromDom(cell, 'replies', '999999', Date.now(), focal!.authorHandle);
     expect(opReply?.isThreadOp).toBe(true);
+  });
+
+  it('renders scoped inline actionError badges with XP_UI_ATTR on pill bars and hover bars', () => {
+    const { cell, article } = createTweetCellDom('999888', 'ErrorCase');
+    const callbacks = makeCallbacks();
+    const tweet = makeSampleTweet({ tweetId: '999888' });
+    const flaggedEval = makeFlaggedEvaluation({ tweetId: '999888' });
+
+    renderTweetCell({
+      cell,
+      article,
+      tweet,
+      evaluation: flaggedEval,
+      displayMode: 'slim_pill',
+      expanded: false,
+      actionError: 'storage error',
+      callbacks,
+    });
+
+    const pill = cell.querySelector<HTMLElement>('[data-xp-role="pill-bar"]');
+    expect(pill?.classList.contains('xp-has-error')).toBe(true);
+    const pillError = pill?.querySelector<HTMLElement>('[data-xp-role="action-error"]');
+    expect(pillError?.getAttribute('data-xp-ui')).toBe('true');
+    expect(pillError?.getAttribute('role')).toBe('alert');
+    expect(pillError?.textContent).toContain('storage error');
+
+    renderTweetCell({
+      cell,
+      article,
+      tweet,
+      evaluation: { ...flaggedEval, action: 'keep' },
+      displayMode: 'slim_pill',
+      expanded: false,
+      actionError: 'storage error',
+      callbacks,
+    });
+
+    const hoverBar = cell.querySelector<HTMLElement>('[data-xp-role="hover-bar"]');
+    expect(hoverBar?.classList.contains('xp-has-error')).toBe(true);
+    const hoverError = hoverBar?.querySelector<HTMLElement>('[data-xp-role="action-error"]');
+    expect(hoverError?.getAttribute('data-xp-ui')).toBe('true');
+    expect(hoverError?.getAttribute('role')).toBe('alert');
+    expect(hoverError?.textContent).toContain('storage error');
+  });
+
+  it('rejects substring-spoofed img src and non-CDN video poster URLs in extractTweetFromDom', () => {
+    document.body.innerHTML = `
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>SecTest</span><span>@SecTest</span></div>
+          <a href="/SecTest/status/909090"><time datetime="2026-12-14T11:00:00Z">1m</time></a>
+          <div data-testid="tweetText">Media allowlist DOM test</div>
+          <img src="https://example.com/?pbs.twimg.com/media/spoof.jpg" alt="spoof" />
+          <img src="http://pbs.twimg.com/media/http_only.jpg" alt="http" />
+          <img src="https://pbs.twimg.com/media/legit.png" alt="legit" />
+          <video poster="https://x.com/i/api/secret"></video>
+          <video poster="http://127.0.0.1:8080/healthz"></video>
+          <video poster="https://video.twimg.com/ext_tw_video_thumb/42/poster.jpg"></video>
+        </article>
+      </div>
+    `;
+
+    const article = document.querySelector('article[data-testid="tweet"]')!;
+    const extracted = extractTweetFromDom(article, 'for_you');
+    expect(extracted?.media.map((m) => m.url)).toEqual([
+      'https://pbs.twimg.com/media/legit.png',
+      'https://video.twimg.com/ext_tw_video_thumb/42/poster.jpg',
+    ]);
   });
 });

@@ -8,7 +8,7 @@ import {
   ShieldAlert,
   Users,
 } from 'lucide-react';
-import { isCircuitBreakerActive } from '@shared/storage';
+import { countActionableQueueItems, isCircuitBreakerActive } from '@shared/storage';
 import {
   ApiKeyMissingBanner,
   BrandMark,
@@ -55,13 +55,23 @@ export function SidePanelApp() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
   const notify = useCallback(
     (tone: ToastMessage['tone'], text: string) => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       setToast({ id: Date.now(), tone, text });
+      const durationMs = tone === 'error' ? 6000 : 3600;
       toastTimerRef.current = setTimeout(() => {
+        toastTimerRef.current = null;
         setToast(null);
-      }, 3600);
+      }, durationMs);
     },
     [],
   );
@@ -75,10 +85,7 @@ export function SidePanelApp() {
   const settings = snapshot?.settings;
   const hasApiKey = Boolean(settings?.api.geminiApiKey.trim());
   const breakerActive = snapshot ? isCircuitBreakerActive(snapshot.circuitBreaker) : false;
-  const pendingCount = snapshot
-    ? snapshot.stagingQueue.filter((it) => it.status === 'pending' || it.status === 'failed')
-        .length
-    : 0;
+  const pendingCount = snapshot ? countActionableQueueItems(snapshot.stagingQueue) : 0;
   const hiddenCount = snapshot?.recentHidden.length ?? 0;
 
   const handleResetBreaker = async () => {
@@ -209,7 +216,7 @@ export function SidePanelApp() {
       {/* Main Content */}
       <main className="flex-1 space-y-3 p-3">
         {/* Toast Banner */}
-        <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
+        <ToastBanner toast={toast} onDismiss={dismissToast} />
 
         {/* Missing API Key Banner */}
         {settings && !hasApiKey ? (
@@ -296,7 +303,6 @@ export function SidePanelApp() {
               <StatsAndCostTab
                 todayStats={snapshot.todayStats}
                 recentStats={snapshot.recentStats}
-                recentHidden={snapshot.recentHidden}
               />
             ) : null}
           </>

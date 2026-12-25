@@ -1,3 +1,4 @@
+import { isSafeHttpUrl } from '@shared/grounding';
 import type {
   BackgroundBroadcastEvent,
   BackgroundToContentMessage,
@@ -16,11 +17,7 @@ export type SafeRuntimeResult<T extends RuntimeMessage['type']> =
 
 function parseWireResponse<T extends RuntimeMessage['type']>(
   raw: unknown,
-  lastErrorMsg?: string,
 ): SafeRuntimeResult<T> {
-  if (lastErrorMsg) {
-    return { ok: false, error: lastErrorMsg };
-  }
   if (typeof raw !== 'object' || raw === null) {
     return { ok: false, error: '后台服务未返回有效响应，请检查扩展状态' };
   }
@@ -52,9 +49,7 @@ function parseWireResponse<T extends RuntimeMessage['type']>(
 }
 
 /**
- * Strictly typed Chrome Runtime IPC wrapper.
- * Supports both callback-style Chrome MV3 runtime.sendMessage (with lastError)
- * and Promise-returning mocks in unit tests.
+ * Strictly typed Chrome Runtime IPC wrapper using native MV3 Promises.
  */
 export function sendRuntimeMessage<T extends RuntimeMessage['type']>(
   msg: RuntimeMessageByType<T>,
@@ -62,50 +57,22 @@ export function sendRuntimeMessage<T extends RuntimeMessage['type']>(
 export function sendRuntimeMessage<M extends RuntimeMessage>(
   msg: M,
 ): Promise<SafeRuntimeResult<M['type']>>;
-export function sendRuntimeMessage<T extends RuntimeMessage['type']>(
+export async function sendRuntimeMessage<T extends RuntimeMessage['type']>(
   msg: RuntimeMessageByType<T>,
 ): Promise<SafeRuntimeResult<T>> {
-  return new Promise((resolve) => {
-    if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
-      resolve({ ok: false, error: 'Chrome 扩展运行时不可用' });
-      return;
-    }
+  if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
+    return { ok: false, error: 'Chrome 扩展运行时不可用' };
+  }
 
-    let settled = false;
-    const finish = (raw: unknown, lastErrorMsg?: string) => {
-      if (settled) return;
-      settled = true;
-      resolve(parseWireResponse<T>(raw, lastErrorMsg));
+  try {
+    const raw: unknown = await chrome.runtime.sendMessage(msg);
+    return parseWireResponse<T>(raw);
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
     };
-
-    try {
-      const sendFn = chrome.runtime.sendMessage as unknown as (
-        this: typeof chrome.runtime,
-        message: RuntimeMessageByType<T>,
-        callback: (response: unknown) => void,
-      ) => unknown;
-
-      const maybePromise = sendFn.call(chrome.runtime, msg, (response: unknown) => {
-        const errMsg = chrome.runtime?.lastError?.message;
-        finish(response, errMsg);
-      });
-
-      if (
-        maybePromise !== null &&
-        typeof maybePromise === 'object' &&
-        'then' in maybePromise &&
-        typeof (maybePromise as PromiseLike<unknown>).then === 'function'
-      ) {
-        (maybePromise as PromiseLike<unknown>).then(
-          (res) => finish(res),
-          (err: unknown) =>
-            finish(undefined, err instanceof Error ? err.message : String(err)),
-        );
-      }
-    } catch (err) {
-      finish(undefined, err instanceof Error ? err.message : String(err));
-    }
-  });
+  }
 }
 
 export function isBackgroundBroadcastEvent(msg: unknown): msg is BackgroundBroadcastEvent {
@@ -150,35 +117,8 @@ export function openOptionsPage(): void {
 async function queryActiveTab(): Promise<chrome.tabs.Tab | undefined> {
   if (typeof chrome === 'undefined' || !chrome.tabs?.query) return undefined;
   try {
-    const tabs = await new Promise<chrome.tabs.Tab[]>((resolve) => {
-      let settled = false;
-      const done = (result: chrome.tabs.Tab[] | undefined) => {
-        if (settled) return;
-        settled = true;
-        resolve(Array.isArray(result) ? result : []);
-      };
-      const queryFn = chrome.tabs.query as unknown as (
-        this: typeof chrome.tabs,
-        q: chrome.tabs.QueryInfo,
-        cb: (tabs: chrome.tabs.Tab[]) => void,
-      ) => unknown;
-      const maybePromise = queryFn.call(
-        chrome.tabs,
-        { active: true, currentWindow: true },
-        (res) => done(res),
-      );
-
-      if (
-        maybePromise &&
-        typeof (maybePromise as PromiseLike<chrome.tabs.Tab[]>).then === 'function'
-      ) {
-        (maybePromise as PromiseLike<chrome.tabs.Tab[]>).then(
-          (res) => done(res),
-          () => done([]),
-        );
-      }
-    });
-    return tabs[0];
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    return Array.isArray(tabs) ? tabs[0] : undefined;
   } catch {
     return undefined;
   }
@@ -240,14 +180,7 @@ export function openSidePanelFromUi(
   })();
 }
 
-export function isSafeHttpUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
-}
+export { isSafeHttpUrl };
 
 export function openExternalUrl(url: string): void {
   if (!isSafeHttpUrl(url)) return;
@@ -292,59 +225,18 @@ export async function scrollToTweetOrOpen(
       type: 'SCROLL_TO_TWEET',
       tweetId,
     };
-    const scrolled = await new Promise<boolean>((resolve) => {
-      let settled = false;
-      const done = (val: boolean) => {
-        if (settled) return;
-        settled = true;
-        resolve(val);
-      };
-      try {
-        const sendTabMsg = chrome.tabs.sendMessage as unknown as (
-          this: typeof chrome.tabs,
-          tabId: number,
-          message: BackgroundToContentMessage,
-          cb: (response: unknown) => void,
-        ) => unknown;
-
-        const maybePromise = sendTabMsg.call(
-          chrome.tabs,
-          activeTab.id as number,
-          msg,
-          (response: unknown) => {
-            if (chrome.runtime?.lastError) {
-              done(false);
-              return;
-            }
-            if (typeof response === 'object' && response !== null) {
-              const rec = response as Record<string, unknown>;
-              done(rec.ok !== false && rec.found !== false);
-              return;
-            }
-            done(true);
-          },
-        );
-
-        if (maybePromise && typeof (maybePromise as PromiseLike<unknown>).then === 'function') {
-          (maybePromise as PromiseLike<unknown>).then(
-            (response) => {
-              if (typeof response === 'object' && response !== null) {
-                const rec = response as Record<string, unknown>;
-                done(rec.ok !== false && rec.found !== false);
-              } else {
-                done(true);
-              }
-            },
-            () => done(false),
-          );
-        }
-      } catch {
-        done(false);
+    try {
+      const response: unknown = await chrome.tabs.sendMessage(activeTab.id, msg);
+      const scrolled =
+        typeof response === 'object' && response !== null
+          ? (response as Record<string, unknown>).ok !== false &&
+            (response as Record<string, unknown>).found !== false
+          : true;
+      if (scrolled) {
+        return { scrolled: true, openedTab: false };
       }
-    });
-
-    if (scrolled) {
-      return { scrolled: true, openedTab: false };
+    } catch {
+      // Fall through to openExternalUrl
     }
   }
 

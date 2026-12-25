@@ -10,20 +10,18 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import type { DailyUsageStats, TweetEvaluationResult } from '@shared/types';
+import type { DailyUsageStats } from '@shared/types';
 import { SectionCard } from '@ui/shared/components';
 import { formatTokens, formatUsd } from '@ui/shared/runtime';
 
 interface StatsAndCostTabProps {
   todayStats: DailyUsageStats;
   recentStats: DailyUsageStats[];
-  recentHidden: TweetEvaluationResult[];
 }
 
 export function StatsAndCostTab({
   todayStats,
   recentStats,
-  recentHidden,
 }: StatsAndCostTabProps) {
   const todayEvaluated =
     todayStats.stage1Calls + todayStats.cacheHits + todayStats.localMuteHits;
@@ -31,15 +29,7 @@ export function StatsAndCostTab({
   const savedRatio =
     todayEvaluated > 0 ? Math.round((todaySavedCalls / todayEvaluated) * 100) : 0;
 
-  const aiBotsCaught = useMemo(
-    () =>
-      recentHidden.filter(
-        (ev) =>
-          ev.primaryDimensionId === 'ai_reply_bot' ||
-          ev.scores.some((s) => s.id === 'ai_reply_bot' && s.triggered),
-      ).length,
-    [recentHidden],
-  );
+  const aiBotsCaught = todayStats.aiBotsCaught ?? 0;
 
   const totalTokensToday = todayStats.textInputTokens + todayStats.imageInputTokens;
   const textSharePct =
@@ -144,9 +134,12 @@ export function StatsAndCostTab({
         <div className="rounded-xl border border-slate-800/90 bg-[#11161D] p-3">
           <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
             <Bot className="h-3.5 w-3.5 text-purple-400" />
-            <span>近期捕获 AI Bot</span>
+            <span>今日捕获 AI Bot</span>
           </div>
-          <div className="xp-tabular mt-1 text-xl font-semibold text-purple-300">
+          <div
+            className="xp-tabular mt-1 text-xl font-semibold text-purple-300"
+            data-testid="metric-today-ai-bots"
+          >
             {aiBotsCaught}
           </div>
           <div className="xp-tabular mt-0.5 text-[10px] text-slate-400">

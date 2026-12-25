@@ -223,4 +223,85 @@ describe('PopupApp', () => {
       harness.container.querySelector('[data-testid="popup-intensity-custom"]')?.textContent,
     ).toBe('自定义');
   });
+
+  it('surfaces failed toggleEnabled and updateSettings outcomes in actionError banner and clears on success', async () => {
+    let snapshot = createMockSnapshot();
+    let shouldFail = true;
+    installChromeMock((msg) => {
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot };
+      }
+      if (msg.type === 'UPDATE_SETTINGS') {
+        if (shouldFail) {
+          return { ok: false, error: 'storage quota exceeded' };
+        }
+        snapshot = {
+          ...snapshot,
+          settings: mergeSettingsPatch(snapshot.settings, msg.patch),
+        };
+        return { ok: true, settings: snapshot.settings };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<PopupApp />);
+    const { container } = harness;
+
+    // Master toggle failure
+    await clickEl(container.querySelector('[data-testid="popup-master-toggle"]'));
+    expect(container.querySelector('[data-testid="popup-action-error"]')?.textContent).toContain(
+      'storage quota exceeded',
+    );
+
+    // Quick toggle failure (For You / Replies / Image Vision / Intensity)
+    await clickEl(container.querySelector('[data-testid="popup-intensity-strict"]'));
+    expect(container.querySelector('[data-testid="popup-action-error"]')?.textContent).toContain(
+      'storage quota exceeded',
+    );
+
+    await clickEl(container.querySelector('[data-testid="toggle-scan-for-you"]'));
+    expect(container.querySelector('[data-testid="popup-action-error"]')?.textContent).toContain(
+      'storage quota exceeded',
+    );
+
+    await clickEl(container.querySelector('[data-testid="toggle-scan-replies"]'));
+    expect(container.querySelector('[data-testid="popup-action-error"]')?.textContent).toContain(
+      'storage quota exceeded',
+    );
+
+    await clickEl(container.querySelector('[data-testid="toggle-image-vision"]'));
+    expect(container.querySelector('[data-testid="popup-action-error"]')?.textContent).toContain(
+      'storage quota exceeded',
+    );
+
+    // Subsequent successful mutation clears actionError banner
+    shouldFail = false;
+    await clickEl(container.querySelector('[data-testid="toggle-scan-for-you"]'));
+    expect(container.querySelector('[data-testid="popup-action-error"]')).toBeNull();
+  });
+
+  it('counts pending and failed staging queue items while excluding in_progress and terminal items', async () => {
+    const base = createMockSnapshot();
+    const first = base.stagingQueue[0]!;
+    const snapshot = createMockSnapshot({
+      stagingQueue: [
+        { ...first, handleLower: 'p1', handle: 'P1', status: 'pending' },
+        { ...first, handleLower: 'f1', handle: 'F1', status: 'failed' },
+        { ...first, handleLower: 'ip1', handle: 'IP1', status: 'in_progress' },
+        { ...first, handleLower: 'b1', handle: 'B1', status: 'blocked' },
+      ],
+    });
+
+    installChromeMock((msg) => {
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<PopupApp />);
+    expect(harness.container.querySelector('[data-testid="metric-pending-queue"]')?.textContent).toBe(
+      '2',
+    );
+  });
 });

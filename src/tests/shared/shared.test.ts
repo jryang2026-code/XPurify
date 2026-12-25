@@ -1,23 +1,39 @@
 import 'fake-indexeddb/auto';
+import { deleteDB, openDB } from 'idb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   GEMINI_API_CONFIG,
   INTENSITY_PRESET_CONFIGS,
+  MAX_MUTED_KEYWORD_CACHE_SIZE,
+  MAX_MUTED_KEYWORD_LENGTH,
+  MAX_MUTED_REGEX_PATTERN_LENGTH,
   SETTINGS_SCHEMA_VERSION,
+  XP_DB_NAME,
+  XP_DB_STORES,
+  XP_DB_VERSION,
   XP_STORAGE_KEYS,
   addHandleToList,
   appendAuditEntry,
   buildIntensityPresetPatch,
   clearAllData,
+  clearMutedKeywordMatcherCache,
+  compileMutedKeywordMatcher,
+  countActionableQueueItems,
+  countStagingQueueByStatus,
   detectIntensityPreset,
   exportSettingsJson,
+  formatMutedKeywordReason,
   getActionWindowCounts,
   getAuthorReputation,
+  getAuthorReputationsBatch,
   getBatchExecutionState,
   getCircuitBreakerState,
   getDailyUsage,
+  getDb,
+  getEvaluationPreReadBatch,
   getFactCheck,
+  getMutedKeywordMatcherCacheSize,
   getRecentDailyUsage,
   getRecentEvaluations,
   getRecentHiddenEvaluations,
@@ -31,10 +47,13 @@ import {
   isCircuitBreakerActive,
   listRecentAuditEntries,
   listStagingQueue,
+  matchMutedKeyword,
   normalizeHandle,
+  normalizeMutedKeywordList,
   onSettingsChanged,
   pruneAuditLog,
   pruneExpiredDecisions,
+  putAuthorReputation,
   putFactCheck,
   putTweetDecision,
   putTweetDecisionsBatch,
@@ -52,6 +71,7 @@ import {
   updateSettings,
   updateStagingQueueStatus,
   upsertStagingQueueItem,
+  validateMutedKeyword,
 } from '@shared/index';
 import type {
   DecisionModelId,
@@ -675,21 +695,212 @@ describe('shared/storage', () => {
       api: { ...DEFAULT_SETTINGS.api, geminiApiKey: 'test-gemini-secret-key' },
       filter: {
         ...DEFAULT_SETTINGS.filter,
+        intensityPreset: 'strict',
+        dimensions: {
+          ...DEFAULT_SETTINGS.filter.dimensions,
+          clickbait_hype: {
+            ...DEFAULT_SETTINGS.filter.dimensions.clickbait_hype,
+            threshold: INTENSITY_PRESET_CONFIGS.strict.thresholds.clickbait_hype,
+          },
+          implausible_tech: {
+            ...DEFAULT_SETTINGS.filter.dimensions.implausible_tech,
+            threshold: INTENSITY_PRESET_CONFIGS.strict.thresholds.implausible_tech,
+          },
+          rehashed_old_tech: {
+            ...DEFAULT_SETTINGS.filter.dimensions.rehashed_old_tech,
+            threshold: INTENSITY_PRESET_CONFIGS.strict.thresholds.rehashed_old_tech,
+          },
+          engagement_bait: {
+            ...DEFAULT_SETTINGS.filter.dimensions.engagement_bait,
+            threshold: INTENSITY_PRESET_CONFIGS.strict.thresholds.engagement_bait,
+          },
+          toxic_shill_slop: {
+            ...DEFAULT_SETTINGS.filter.dimensions.toxic_shill_slop,
+            threshold: INTENSITY_PRESET_CONFIGS.strict.thresholds.toxic_shill_slop,
+          },
+          ai_reply_bot: {
+            ...DEFAULT_SETTINGS.filter.dimensions.ai_reply_bot,
+            threshold: INTENSITY_PRESET_CONFIGS.strict.thresholds.ai_reply_bot,
+          },
+          genuine_builder: {
+            ...DEFAULT_SETTINGS.filter.dimensions.genuine_builder,
+            threshold: INTENSITY_PRESET_CONFIGS.strict.builderProtectionThreshold,
+          },
+        },
+        builderProtectionThreshold: INTENSITY_PRESET_CONFIGS.strict.builderProtectionThreshold,
         whitelistHandles: ['bob_eng'],
+        localMuteHandles: ['spam_bot'],
+        unprotectedFollowingHandles: ['noisy_friend'],
+        customRules: [
+          {
+            id: 'crypto_shill',
+            name: '币圈喊单',
+            instruction: '判断是否在推广山寨币或合约带单',
+            threshold: 0.78,
+            enabled: true,
+            action: 'stage_block',
+            createdAt: 1_700_000_000_000,
+          },
+        ],
       },
     });
 
     const redactedJson = exportSettingsJson(saved, false);
     expect(redactedJson).not.toContain('test-gemini-secret-key');
+    const parsedExport = JSON.parse(redactedJson);
+    expect(parsedExport.app).toBe('xpurify');
+    expect(parsedExport.schemaVersion).toBe(SETTINGS_SCHEMA_VERSION);
+    expect(typeof parsedExport.exportedAt).toBe('string');
+    expect(parsedExport.settings.api.geminiApiKey).toBe('');
+    expect(parsedExport.settings.filter.intensityPreset).toBe('strict');
+    expect(parsedExport.settings.filter.whitelistHandles).toEqual(['bob_eng']);
+    expect(parsedExport.settings.filter.localMuteHandles).toEqual(['spam_bot']);
+    expect(parsedExport.settings.filter.unprotectedFollowingHandles).toEqual(['noisy_friend']);
+    expect(parsedExport.settings.filter.customRules).toHaveLength(1);
 
     const withKeyJson = exportSettingsJson(saved, true);
     expect(withKeyJson).toContain('test-gemini-secret-key');
 
     const imported = importSettingsJson(redactedJson, saved);
     expect(imported.api.geminiApiKey).toBe('test-gemini-secret-key');
+    expect(imported.filter.intensityPreset).toBe('strict');
     expect(imported.filter.whitelistHandles).toEqual(['bob_eng']);
+    expect(imported.filter.localMuteHandles).toEqual(['spam_bot']);
+    expect(imported.filter.unprotectedFollowingHandles).toEqual(['noisy_friend']);
+    expect(imported.filter.customRules[0]?.name).toBe('币圈喊单');
 
-    expect(() => importSettingsJson('{invalid-json')).toThrow();
+    // Explicit non-empty API key in imported backup replaces local key
+    const importedWithNewKey = importSettingsJson(
+      JSON.stringify({
+        app: 'xpurify',
+        settings: { api: { geminiApiKey: 'new-migrated-key-456' } },
+      }),
+      saved,
+    );
+    expect(importedWithNewKey.api.geminiApiKey).toBe('new-migrated-key-456');
+
+    expect(() => importSettingsJson('{invalid-json')).toThrow('配置文件不是有效的 JSON 格式');
+  });
+
+  it('imports partial and legacy v1/v3/v4 configs safely while preserving local API key', () => {
+    const existing = {
+      ...DEFAULT_SETTINGS,
+      api: { ...DEFAULT_SETTINGS.api, geminiApiKey: 'local-kept-secret-key' },
+    };
+
+    // 1. Partial config with only intensityPreset ('strict') & handle lists
+    const partialPreset = importSettingsJson(
+      JSON.stringify({
+        app: 'xpurify',
+        settings: {
+          filter: {
+            intensityPreset: 'strict',
+            whitelistHandles: ['@Alice_Dev', 'bob_eng'],
+            localMuteHandles: ['@SpamBot'],
+            customRules: [
+              {
+                name: '付费课推广',
+                instruction: '判断是否在推销 AI 付费课程',
+                threshold: 0.75,
+                action: 'collapse',
+              },
+            ],
+          },
+        },
+      }),
+      existing,
+    );
+    expect(partialPreset.api.geminiApiKey).toBe('local-kept-secret-key');
+    expect(partialPreset.filter.intensityPreset).toBe('strict');
+    expect(partialPreset.filter.dimensions.clickbait_hype.threshold).toBe(0.56);
+    expect(partialPreset.filter.dimensions.ai_reply_bot.threshold).toBe(0.78);
+    expect(partialPreset.filter.builderProtectionThreshold).toBe(0.72);
+    expect(partialPreset.filter.whitelistHandles).toEqual(['alice_dev', 'bob_eng']);
+    expect(partialPreset.filter.localMuteHandles).toEqual(['spambot']);
+    expect(partialPreset.filter.customRules).toHaveLength(1);
+
+    // 2. Legacy v1 raw config (no envelope) migrates untouched v1 defaults cleanly
+    const legacyV1 = importSettingsJson(
+      JSON.stringify({
+        schemaVersion: 1,
+        enabled: true,
+        filter: {
+          dimensions: {
+            ai_reply_bot: { id: 'ai_reply_bot', enabled: true, threshold: 0.7, action: 'stage_block' },
+            clickbait_hype: { id: 'clickbait_hype', enabled: true, threshold: 0.82, action: 'collapse' },
+          },
+        },
+      }),
+      existing,
+    );
+    expect(legacyV1.schemaVersion).toBe(SETTINGS_SCHEMA_VERSION);
+    expect(legacyV1.api.geminiApiKey).toBe('local-kept-secret-key');
+    expect(legacyV1.filter.dimensions.ai_reply_bot.threshold).toBe(0.85);
+    expect(legacyV1.filter.dimensions.ai_reply_bot.action).toBe('collapse');
+    expect(legacyV1.filter.dimensions.clickbait_hype.threshold).toBe(0.82);
+
+    // 3. Legacy v3 envelope with gemini-4-hydrogen migrates to gemini-helium
+    const legacyV3 = importSettingsJson(
+      JSON.stringify({
+        app: 'xpurify',
+        schemaVersion: 3,
+        settings: {
+          api: {
+            factCheckModel: 'gemini-4-hydrogen',
+            decisionModel: 'gemini-decision-1',
+          },
+          safety: {
+            dailyBlockLimit: 30,
+          },
+        },
+      }),
+      existing,
+    );
+    expect(legacyV3.api.factCheckModel).toBe('gemini-helium');
+    expect(legacyV3.api.decisionModel).toBe('gemini-decision-1');
+    expect(legacyV3.api.geminiApiKey).toBe('local-kept-secret-key');
+    expect(legacyV3.safety.dailyBlockLimit).toBe(30);
+    expect(legacyV3.safety.showBadgeCount).toBe(false);
+  });
+
+  it('strictly rejects malformed, unrelated, out-of-range, or wrongly-typed JSON on import', () => {
+    const invalidCases: Array<[string, RegExp | string]> = [
+      ['', '配置文件内容为空'],
+      ['   ', '配置文件内容为空'],
+      ['{broken json', '配置文件不是有效的 JSON 格式'],
+      ['[]', '配置文件顶层必须是 JSON 对象'],
+      ['null', '配置文件顶层必须是 JSON 对象'],
+      ['"hello"', '配置文件顶层必须是 JSON 对象'],
+      ['{}', '配置文件内容为空或结构无效'],
+      ['{"foo":"bar"}', '缺少有效的 XPurify 设置字段'],
+      ['{"app":"other_ext","settings":{"enabled":true}}', '不支持的配置来源'],
+      ['{"app":"xpurify","settings":"not_an_object"}', '"settings" 字段必须是有效的对象'],
+      ['{"app":"xpurify","schemaVersion":0,"settings":{"enabled":true}}', '"schemaVersion"'],
+      ['{"app":"xpurify","settings":{"enabled":"yes"}}', '"enabled"'],
+      ['{"app":"xpurify","settings":{"api":{"apiTier":"enterprise"}}}', '"api.apiTier"'],
+      ['{"app":"xpurify","settings":{"api":{"decisionModel":"gpt-4"}}}', '"api.decisionModel"'],
+      ['{"app":"xpurify","settings":{"api":{"imageResolution":"ultra_4k"}}}', '"api.imageResolution"'],
+      ['{"app":"xpurify","settings":{"api":{"factCheckModel":"unknown"}}}', '"api.factCheckModel"'],
+      ['{"app":"xpurify","settings":{"api":{"maxImagesPerTweet":99}}}', '"api.maxImagesPerTweet"'],
+      ['{"app":"xpurify","settings":{"filter":{"displayMode":"popup"}}}', '"filter.displayMode"'],
+      ['{"app":"xpurify","settings":{"filter":{"intensityPreset":"turbo"}}}', '"filter.intensityPreset"'],
+      ['{"app":"xpurify","settings":{"filter":{"calmPillStyle":"true"}}}', '"filter.calmPillStyle"'],
+      ['{"app":"xpurify","settings":{"filter":{"whitelistHandles":"@alice"}}}', '"filter.whitelistHandles"'],
+      ['{"app":"xpurify","settings":{"filter":{"whitelistHandles":[123]}}}', '"filter.whitelistHandles[0]"'],
+      ['{"app":"xpurify","settings":{"filter":{"dimensions":{"unknown_dim":{"threshold":0.5}}}}}', '未知的内置过滤维度'],
+      ['{"app":"xpurify","settings":{"filter":{"dimensions":{"clickbait_hype":{"threshold":1.5}}}}}', '超出允许范围'],
+      ['{"app":"xpurify","settings":{"filter":{"dimensions":{"clickbait_hype":{"action":"nuke"}}}}}', '值无效'],
+      ['{"app":"xpurify","settings":{"filter":{"customRules":"invalid"}}}', '"filter.customRules"'],
+      ['{"app":"xpurify","settings":{"filter":{"customRules":[{"name":"only_name"}]}}}', 'instruction'],
+      ['{"app":"xpurify","settings":{"filter":{"customRules":[{"name":"a","instruction":"b","action":"ban"}]}}}', 'action'],
+      ['{"app":"xpurify","settings":{"safety":{"defaultQueueAction":"delete"}}}', '"safety.defaultQueueAction"'],
+      ['{"app":"xpurify","settings":{"safety":{"minDelaySec":30,"maxDelaySec":10}}}', '不能小于'],
+      ['{"app":"xpurify","settings":{"safety":{"minDelaySec":"fast"}}}', '"safety.minDelaySec"'],
+    ];
+
+    for (const [payload, expectedMsg] of invalidCases) {
+      expect(() => importSettingsJson(payload, DEFAULT_SETTINGS)).toThrow(expectedMsg);
+    }
   });
 
   it('persists circuit breaker, batch state, and rolling action window counts', async () => {
@@ -949,5 +1160,462 @@ describe('shared/db', () => {
     expect(week).toHaveLength(7);
     expect(week[6]?.date).toBe('2026-12-14');
     expect(week[6]?.stage1Calls).toBe(2);
+    expect(week[6]?.aiBotsCaught).toBe(0);
+  });
+
+  it('counts only pending and failed entries in countActionableQueueItems and defaults missing aiBotsCaught safely', async () => {
+    expect(
+      countActionableQueueItems([
+        { status: 'pending' },
+        { status: 'failed' },
+        { status: 'in_progress' },
+        { status: 'blocked' },
+        { status: 'muted' },
+        { status: 'local_muted' },
+        { status: 'dismissed' },
+        { status: 'pending' },
+      ]),
+    ).toBe(3);
+
+    // Increment aiBotsCaught on a fresh record and verify accumulation
+    await incrementDailyUsage({ hiddenTweets: 3, aiBotsCaught: 2 }, '2026-12-15');
+    await incrementDailyUsage({ hiddenTweets: 1, aiBotsCaught: 1 }, '2026-12-15');
+    const usage = await getDailyUsage('2026-12-15');
+    expect(usage.hiddenTweets).toBe(4);
+    expect(usage.aiBotsCaught).toBe(3);
+  });
+
+  it('upgrades v1 IndexedDB to v2, creates by_action_evaluatedAt, and returns deterministic hidden evaluations', async () => {
+    await resetDbConnectionForTests();
+    await deleteDB(XP_DB_NAME);
+
+    // Seed a v1 database without by_action_evaluatedAt
+    const v1Db = await openDB(XP_DB_NAME, 1, {
+      upgrade(db) {
+        const decisions = db.createObjectStore(XP_DB_STORES.TWEET_DECISIONS, {
+          keyPath: 'tweetId',
+        });
+        decisions.createIndex('by_evaluatedAt', 'evaluatedAt');
+        decisions.createIndex('by_author', 'authorHandleLower');
+
+        const fc = db.createObjectStore(XP_DB_STORES.FACT_CHECKS, { keyPath: 'tweetId' });
+        fc.createIndex('by_checkedAt', 'checkedAt');
+
+        const rep = db.createObjectStore(XP_DB_STORES.AUTHOR_REPUTATION, {
+          keyPath: 'handleLower',
+        });
+        rep.createIndex('by_flaggedCount', 'flaggedCount');
+        rep.createIndex('by_lastSeenAt', 'lastSeenAt');
+
+        const staging = db.createObjectStore(XP_DB_STORES.STAGING_QUEUE, {
+          keyPath: 'handleLower',
+        });
+        staging.createIndex('by_status', 'status');
+        staging.createIndex('by_addedAt', 'addedAt');
+
+        const audit = db.createObjectStore(XP_DB_STORES.ACTION_AUDIT_LOG, {
+          keyPath: 'id',
+          autoIncrement: true,
+        });
+        audit.createIndex('by_timestamp', 'timestamp');
+
+        db.createObjectStore(XP_DB_STORES.DAILY_USAGE, { keyPath: 'date' });
+      },
+    });
+
+    await v1Db.put(
+      XP_DB_STORES.TWEET_DECISIONS,
+      makeDecision('t_keep', { evaluatedAt: 5_000, action: 'keep', primaryReason: undefined }),
+    );
+    await v1Db.put(
+      XP_DB_STORES.TWEET_DECISIONS,
+      makeDecision('t_col_old', { evaluatedAt: 1_000, action: 'collapse' }),
+    );
+    await v1Db.put(
+      XP_DB_STORES.TWEET_DECISIONS,
+      makeDecision('t_tie_a', { evaluatedAt: 3_000, action: 'collapse' }),
+    );
+    await v1Db.put(
+      XP_DB_STORES.TWEET_DECISIONS,
+      makeDecision('t_tie_b', { evaluatedAt: 3_000, action: 'stage_block' }),
+    );
+    await v1Db.put(
+      XP_DB_STORES.TWEET_DECISIONS,
+      makeDecision('t_stage_new', { evaluatedAt: 4_000, action: 'stage_block' }),
+    );
+    v1Db.close();
+
+    // Reopen at v2 via getDb()
+    const v2Db = await getDb();
+    expect(v2Db.version).toBe(XP_DB_VERSION);
+    expect(v2Db.version).toBe(2);
+
+    const tx = v2Db.transaction(XP_DB_STORES.TWEET_DECISIONS, 'readonly');
+    expect(tx.store.indexNames.contains('by_action_evaluatedAt')).toBe(true);
+    await tx.done;
+
+    // Preserved all records including 'keep'
+    expect(await getTweetDecision('t_keep')).toBeDefined();
+
+    // Returns hidden items in descending evaluatedAt order with deterministic tweetId descending tie-breaking
+    const hiddenAll = await getRecentHiddenEvaluations(10);
+    expect(hiddenAll.map((r) => r.tweetId)).toEqual([
+      't_stage_new',
+      't_tie_b',
+      't_tie_a',
+      't_col_old',
+    ]);
+
+    const hiddenTop2 = await getRecentHiddenEvaluations(2);
+    expect(hiddenTop2.map((r) => r.tweetId)).toEqual(['t_stage_new', 't_tie_b']);
+
+    expect(await getRecentHiddenEvaluations(0)).toEqual([]);
+  });
+
+  it('uses by_status index for listStagingQueue and countStagingQueueByStatus with deduplication and updatedAt sort', async () => {
+    await upsertStagingQueueItem(
+      {
+        handle: 'pending_old',
+        displayName: 'Pending Old',
+        reason: 'Bot',
+        confidence: 0.9,
+        sourceTweetId: '1',
+        sourceTweetSnippet: 's1',
+        flaggedCount: 1,
+        status: 'pending',
+      },
+      1_000,
+    );
+    await upsertStagingQueueItem(
+      {
+        handle: 'in_progress_mid',
+        displayName: 'In Progress',
+        reason: 'Bot',
+        confidence: 0.9,
+        sourceTweetId: '2',
+        sourceTweetSnippet: 's2',
+        flaggedCount: 2,
+        status: 'in_progress',
+      },
+      2_000,
+    );
+    await upsertStagingQueueItem(
+      {
+        handle: 'pending_new',
+        displayName: 'Pending New',
+        reason: 'Bot',
+        confidence: 0.9,
+        sourceTweetId: '3',
+        sourceTweetSnippet: 's3',
+        flaggedCount: 3,
+        status: 'pending',
+      },
+      3_000,
+    );
+    await upsertStagingQueueItem(
+      {
+        handle: 'blocked_latest',
+        displayName: 'Blocked',
+        reason: 'Bot',
+        confidence: 0.9,
+        sourceTweetId: '4',
+        sourceTweetSnippet: 's4',
+        flaggedCount: 4,
+        status: 'blocked',
+      },
+      4_000,
+    );
+
+    const active = await listStagingQueue(['pending', 'in_progress', 'pending']);
+    expect(active.map((i) => i.handleLower)).toEqual([
+      'pending_new',
+      'in_progress_mid',
+      'pending_old',
+    ]);
+
+    expect(await countStagingQueueByStatus(['pending', 'in_progress'])).toBe(active.length);
+    expect(await countStagingQueueByStatus(['pending', 'pending'])).toBe(2);
+    expect(await countStagingQueueByStatus(['dismissed'])).toBe(0);
+    expect(await countStagingQueueByStatus([])).toBe(0);
+
+    const all = await listStagingQueue();
+    expect(all.map((i) => i.handleLower)).toEqual([
+      'blocked_latest',
+      'pending_new',
+      'in_progress_mid',
+      'pending_old',
+    ]);
+  });
+
+  it('prunes audit log accurately for maxEntries = 2, duplicate timestamps, and maxEntries = 0', async () => {
+    await appendAuditEntry({ timestamp: 1_000, action: 'stage_enqueue', handle: 'a1', method: 'system', success: true });
+    await appendAuditEntry({ timestamp: 2_000, action: 'stage_enqueue', handle: 'a2', method: 'system', success: true });
+    await appendAuditEntry({ timestamp: 2_000, action: 'stage_enqueue', handle: 'a3', method: 'system', success: true });
+    await appendAuditEntry({ timestamp: 3_000, action: 'stage_enqueue', handle: 'a4', method: 'system', success: true });
+
+    expect(await pruneAuditLog(10)).toBe(0);
+    expect(await pruneAuditLog(2)).toBe(2);
+    const remaining = await listRecentAuditEntries(10);
+    expect(remaining).toHaveLength(2);
+    expect(remaining[0]?.handle).toBe('a4');
+    expect(remaining[1]?.timestamp).toBe(2_000);
+
+    // pruneAuditLog(0) deletes all remaining entries without throwing on cursor.advance(0)
+    expect(await pruneAuditLog(0)).toBe(2);
+    expect(await listRecentAuditEntries(10)).toEqual([]);
+    expect(await pruneAuditLog(0)).toBe(0);
+  });
+
+  it('batch-reads author reputations and pre-read decisions/reputations in one transaction', async () => {
+    await putTweetDecision(makeDecision('pre_1', { evaluatedAt: 1_000, action: 'keep' }));
+    await putAuthorReputation({
+      handleLower: 'rep_user',
+      handle: 'Rep_User',
+      displayName: 'Rep User',
+      flaggedCount: 2,
+      aiBotFlags: 1,
+      hypeFlags: 1,
+      trustedCount: 0,
+      autoLocalMuted: false,
+      firstSeenAt: 1_000,
+      lastSeenAt: 2_000,
+      sampleReasons: ['标题党'],
+    });
+
+    const reps = await getAuthorReputationsBatch(['@Rep_User', 'rep_user', 'missing_user']);
+    expect(Object.keys(reps)).toEqual(['rep_user']);
+    expect(reps.rep_user?.flaggedCount).toBe(2);
+
+    const preRead = await getEvaluationPreReadBatch(['pre_1', 'missing_tweet'], ['@Rep_User']);
+    expect(Object.keys(preRead.decisions)).toEqual(['pre_1']);
+    expect(Object.keys(preRead.reputations)).toEqual(['rep_user']);
   });
 });
+
+// ----------------------------------------------------------------------------
+// Local Keyword & Regex Mute Tests
+// ----------------------------------------------------------------------------
+
+describe('shared/keyword-matcher', () => {
+  it('normalizes and deduplicates mutedKeywords in sanitizeSettings while staying compatible with legacy settings', () => {
+    // Legacy stored settings without mutedKeywords default safely to []
+    const legacySanitized = sanitizeSettings({
+      schemaVersion: 4,
+      filter: { whitelistHandles: ['alice'] },
+    });
+    expect(legacySanitized.filter.mutedKeywords).toEqual([]);
+
+    const overlyLong = 'a'.repeat(MAX_MUTED_KEYWORD_LENGTH + 1);
+    const normalized = normalizeMutedKeywordList([
+      '  #Giveaway  ',
+      '#giveaway',
+      'FREE AIRDROP',
+      'free airdrop',
+      '/\\b(airdrop|presale)\\b/i',
+      '/\\b(airdrop|presale)\\b/i',
+      '   ',
+      overlyLong,
+      42,
+    ]);
+    expect(normalized).toEqual([
+      '#Giveaway',
+      'FREE AIRDROP',
+      '/\\b(airdrop|presale)\\b/i',
+    ]);
+
+    const sanitized = sanitizeSettings({
+      filter: {
+        mutedKeywords: ['  Crypto  ', 'crypto', '/BREAKING/i', '/BREAKING/i', ''],
+      },
+    });
+    expect(sanitized.filter.mutedKeywords).toEqual(['Crypto', '/BREAKING/i']);
+  });
+
+  it('validates plain keywords and /regex/ patterns and rejects invalid/ReDoS regexes structurally', () => {
+    // Safe plain keywords & everyday regexes stay accepted
+    expect(validateMutedKeyword('免费领资料').ok).toBe(true);
+    expect(validateMutedKeyword('/\\b(airdrop|giveaway)\\b/i')).toMatchObject({
+      ok: true,
+      isRegex: true,
+      normalized: '/\\b(airdrop|giveaway)\\b/i',
+    });
+    expect(validateMutedKeyword('/^GM\\b/i').ok).toBe(true);
+    expect(validateMutedKeyword('/crypto\\s+alpha/i').ok).toBe(true);
+    expect(validateMutedKeyword('/ExactCase/').ok).toBe(true);
+    expect(validateMutedKeyword('/\\p{Script=Han}+/u').ok).toBe(true);
+    expect(validateMutedKeyword('/[a+b|c]+/i').ok).toBe(true);
+    expect(validateMutedKeyword('/(?:https?:\\/\\/)?t\\.co/i').ok).toBe(true);
+
+    // Empty, invalid syntax, unsupported flags, overly long
+    expect(validateMutedKeyword('   ').ok).toBe(false);
+    expect(validateMutedKeyword('//').ok).toBe(false);
+    expect(validateMutedKeyword('//i').ok).toBe(false);
+    expect(validateMutedKeyword('/[unclosed/i').ok).toBe(false);
+    expect(validateMutedKeyword('/spam/g').ok).toBe(false);
+    expect(validateMutedKeyword('x'.repeat(MAX_MUTED_KEYWORD_LENGTH + 5)).ok).toBe(false);
+    expect(validateMutedKeyword(`/${'a'.repeat(MAX_MUTED_REGEX_PATTERN_LENGTH + 1)}/`).ok).toBe(
+      false,
+    );
+
+    // Structural ReDoS rejections: nested quantifiers at any depth, quantified alternations,
+    // multiple unbounded quantifiers/wildcards, backreferences, lookarounds, excessive bounds
+    const unsafeRegexes = [
+      '/(a+)+/i',
+      '/((a+))+/',
+      '/(((a*)))+/',
+      '/(a{1,5})+/',
+      '/(a+){2,}/',
+      '/(a|aa)+/',
+      '/(ab|a)+/i',
+      '/((a|aa))+/',
+      '/.*.*.*.*x/',
+      '/.*.*x/',
+      '/a+b+c+d/',
+      '/(?=foo)bar/',
+      '/(?!foo)bar/',
+      '/(?<=foo)bar/',
+      '/(?<!foo)bar/',
+      '/(a)\\1/',
+      '/(?<g>a)\\k<g>/',
+      '/a{1,100}/',
+    ];
+    for (const pattern of unsafeRegexes) {
+      expect(validateMutedKeyword(pattern).ok, `Expected unsafe regex to be rejected: ${pattern}`).toBe(
+        false,
+      );
+      expect(compileMutedKeywordMatcher(pattern), `Expected null matcher for: ${pattern}`).toBeNull();
+    }
+  });
+
+  it('caches compiled regex matchers in a bounded Map and avoids redundant RegExp compilation', () => {
+    clearMutedKeywordMatcherCache();
+    const OriginalRegExp = globalThis.RegExp;
+    let compiledCount = 0;
+
+    class SpyRegExp extends OriginalRegExp {
+      constructor(pattern: string | RegExp, flags?: string) {
+        super(pattern, flags);
+        compiledCount += 1;
+      }
+    }
+    vi.stubGlobal('RegExp', SpyRegExp);
+
+    try {
+      const pattern = '/crypto\\s+alpha/i';
+      const m1 = compileMutedKeywordMatcher(pattern);
+      const m2 = compileMutedKeywordMatcher(pattern);
+      expect(m1).not.toBeNull();
+      expect(m2).toBe(m1);
+      expect(compiledCount).toBe(1);
+
+      // Matching across multiple tweets reuses the cached matcher with zero extra compilations
+      for (let idx = 0; idx < 10; idx++) {
+        expect(
+          matchMutedKeyword({ text: `Hot CRYPTO   ALPHA #${idx}`, hashtags: [] }, [pattern]),
+        ).toBe(pattern);
+      }
+      expect(compiledCount).toBe(1);
+
+      // Invalid entries are also cached as null without re-compiling
+      expect(compileMutedKeywordMatcher('/[bad_regex/')).toBeNull();
+      const countAfterBad = compiledCount;
+      expect(compileMutedKeywordMatcher('/[bad_regex/')).toBeNull();
+      expect(compiledCount).toBe(countAfterBad);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // Bounded cache eviction keeps size <= MAX_MUTED_KEYWORD_CACHE_SIZE
+    clearMutedKeywordMatcherCache();
+    for (let i = 0; i < MAX_MUTED_KEYWORD_CACHE_SIZE + 50; i++) {
+      compileMutedKeywordMatcher(`keyword_${i}`);
+    }
+    expect(getMutedKeywordMatcherCacheSize()).toBe(MAX_MUTED_KEYWORD_CACHE_SIZE);
+    clearMutedKeywordMatcherCache();
+  });
+
+  it('validates filter.mutedKeywords during importSettingsJson and normalizes valid entries', () => {
+    expect(() =>
+      importSettingsJson(
+        JSON.stringify({
+          app: 'xpurify',
+          settings: { filter: { mutedKeywords: 'not-an-array' } },
+        }),
+        DEFAULT_SETTINGS,
+      ),
+    ).toThrow(/filter\.mutedKeywords/);
+
+    expect(() =>
+      importSettingsJson(
+        JSON.stringify({
+          app: 'xpurify',
+          settings: { filter: { mutedKeywords: ['#giveaway', 123] } },
+        }),
+        DEFAULT_SETTINGS,
+      ),
+    ).toThrow(/filter\.mutedKeywords/);
+
+    const imported = importSettingsJson(
+      JSON.stringify({
+        app: 'xpurify',
+        settings: {
+          filter: {
+            mutedKeywords: ['  #Giveaway ', '#giveaway', '/^GM\\b/i'],
+          },
+        },
+      }),
+      DEFAULT_SETTINGS,
+    );
+    expect(imported.filter.mutedKeywords).toEqual(['#Giveaway', '/^GM\\b/i']);
+  });
+
+  it('matches plain case-insensitive keywords, hashtags, and regexes while gracefully ignoring invalid regexes', () => {
+    const patterns = [
+      '/[invalid_regex/',
+      '//i',
+      '/(a+)+/',
+      '/(a|aa)+/',
+      '/.*.*.*.*x/',
+      '免费领资料',
+      '#giveaway',
+      '/ExactToken/',
+      '/\\b(airdrop|presale)\\b/i',
+      '/^GM\\b/i',
+      '/crypto\\s+alpha/i',
+    ];
+
+    // Plain case-insensitive match (with invalid/ReDoS regexes ahead of it)
+    expect(
+      matchMutedKeyword({ text: '点赞评论 免费领资料 立即领取', hashtags: [] }, patterns),
+    ).toBe('免费领资料');
+
+    // Hashtag match (even if only present in tweet.hashtags)
+    expect(
+      matchMutedKeyword({ text: 'Check this out!', hashtags: ['Giveaway'] }, patterns),
+    ).toBe('#giveaway');
+
+    // Case-sensitive /pattern/
+    expect(
+      matchMutedKeyword({ text: 'Claim exacttoken now', hashtags: [] }, patterns),
+    ).toBeNull();
+    expect(
+      matchMutedKeyword({ text: 'Claim ExactToken now', hashtags: [] }, patterns),
+    ).toBe('/ExactToken/');
+
+    // Case-insensitive /pattern/i & safe everyday regexes
+    expect(
+      matchMutedKeyword({ text: 'Huge PRESALE live right now!', hashtags: [] }, patterns),
+    ).toBe('/\\b(airdrop|presale)\\b/i');
+    expect(
+      matchMutedKeyword({ text: 'GM builders, have a great day', hashtags: [] }, patterns),
+    ).toBe('/^GM\\b/i');
+    expect(
+      matchMutedKeyword({ text: 'Exclusive crypto   alpha thread', hashtags: [] }, patterns),
+    ).toBe('/crypto\\s+alpha/i');
+
+    // User-facing reason formatting
+    expect(formatMutedKeywordReason('#giveaway')).toBe('本地关键词：#giveaway');
+    expect(formatMutedKeywordReason('/\\bairdrop\\b/i')).toBe('本地正则：/\\bairdrop\\b/i');
+  });
+});
+

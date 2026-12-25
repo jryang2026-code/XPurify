@@ -7,6 +7,7 @@
 // ============================================================================
 
 import { DIMENSION_METADATA, FACT_CHECK_VERDICT_LABELS_ZH } from '@shared/constants';
+import { extractGroundingChips, sanitizeHttpUrl } from '@shared/grounding';
 import type {
   BuiltInDimensionId,
   FactCheckResult,
@@ -154,18 +155,6 @@ function getShortReasonLabel(evaluation: TweetEvaluationResult): string {
   return evaluation.primaryReason || '低质/噪音内容';
 }
 
-function sanitizeHttpUrl(rawUrl: string): string | null {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return parsed.href;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 function extractHostname(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, '');
@@ -174,72 +163,17 @@ function extractHostname(url: string): string {
   }
 }
 
-/**
- * Safely extracts text links from optional Google Search grounding `searchEntryPointHtml`
- * without ever using `.innerHTML` or failing under strict Trusted Types CSP.
- */
-function extractGroundingLinksFromHtml(
-  rawHtml: string,
-  seen: Set<string>,
-  out: Array<{ label: string; href: string }>,
-): void {
-  // Try DOMParser first when allowed, fall back to pure regex under strict Trusted Types
-  let parsedViaDom = false;
-  if (typeof DOMParser === 'function') {
-    try {
-      const parsed = new DOMParser().parseFromString(rawHtml, 'text/html');
-      const anchors = parsed.querySelectorAll<HTMLAnchorElement>('a[href]');
-      for (const a of anchors) {
-        const safeHref = sanitizeHttpUrl(a.getAttribute('href') ?? '');
-        const label = (a.textContent ?? '').trim();
-        if (!safeHref || !label || seen.has(safeHref)) continue;
-        seen.add(safeHref);
-        out.push({ label: label.slice(0, 80), href: safeHref });
-      }
-      parsedViaDom = true;
-    } catch {
-      // Trusted Types (`require-trusted-types-for 'script'`) blocks DOMParser string input
-    }
-  }
-
-  if (!parsedViaDom) {
-    const anchorRe = /<a\b[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([^<]+)<\/a>/gi;
-    let m: RegExpExecArray | null = anchorRe.exec(rawHtml);
-    while (m) {
-      const safeHref = sanitizeHttpUrl(m[1] ?? '');
-      const label = (m[2] ?? '').trim();
-      if (safeHref && label && !seen.has(safeHref)) {
-        seen.add(safeHref);
-        out.push({ label: label.slice(0, 80), href: safeHref });
-      }
-      m = anchorRe.exec(rawHtml);
-    }
-  }
-}
-
 function buildSafeSearchGroundingChips(
   doc: Document,
   result: FactCheckResult,
 ): HTMLElement | null {
-  const links: Array<{ label: string; href: string }> = [];
-  const seen = new Set<string>();
+  const chips = extractGroundingChips(result, {
+    maxChips: 4,
+    maxLabelLength: 80,
+    fallbackLabelToUrl: false,
+  });
 
-  if (result.searchEntryPointHtml) {
-    extractGroundingLinksFromHtml(result.searchEntryPointHtml, seen, links);
-  }
-
-  if (links.length === 0 && result.searchQueries && result.searchQueries.length > 0) {
-    for (const q of result.searchQueries.slice(0, 4)) {
-      const trimmed = q.trim();
-      if (!trimmed) continue;
-      const href = `https://www.google.com/search?q=${encodeURIComponent(trimmed)}`;
-      if (seen.has(href)) continue;
-      seen.add(href);
-      links.push({ label: trimmed, href });
-    }
-  }
-
-  if (links.length === 0) return null;
+  if (chips.length === 0) return null;
 
   const container = doc.createElement('div');
   container.className = 'xp-fc-grounding';
@@ -249,10 +183,10 @@ function buildSafeSearchGroundingChips(
   prefix.textContent = 'Google 搜索来源：';
   container.appendChild(prefix);
 
-  for (const item of links.slice(0, 4)) {
+  for (const item of chips) {
     const a = doc.createElement('a');
     a.className = 'xp-fc-chip';
-    a.href = item.href;
+    a.href = item.url;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
     a.textContent = item.label;
@@ -301,10 +235,11 @@ export function clearCellUi(cell: HTMLElement): void {
     node.remove();
   }
   const articles = cell.querySelectorAll<HTMLElement>(
-    'article[data-testid="tweet"], article[data-xp-state], article.xp-article-collapsed, article.xp-article-blurred, article.xp-article-full-hide',
+    'article[data-testid="tweet"], article[data-xp-state], article.xp-article-collapsed, article.xp-article-blurred, article.xp-article-full-hide, article[inert]',
   );
   for (const article of articles) {
     article.classList.remove(...XP_ARTICLE_CLASSES);
+    article.inert = false;
     delete article.dataset.xpState;
   }
   delete cell.dataset.xpState;
@@ -335,6 +270,7 @@ export interface RenderTweetCellOptions {
   isAutoProtectedFollowing?: boolean;
   stagedHandles?: ReadonlySet<string>;
   factCheckState?: FactCheckCardState;
+  actionError?: string;
   callbacks: TweetUiCallbacks;
 }
 
@@ -354,6 +290,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
     isAutoProtectedFollowing = false,
     stagedHandles,
     factCheckState,
+    actionError,
     callbacks,
   } = opts;
   const doc = cell.ownerDocument || document;
@@ -364,6 +301,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
     node.remove();
   }
   article.classList.remove(...XP_ARTICLE_CLASSES);
+  article.inert = false;
 
   const isFlagged =
     evaluation !== undefined &&
@@ -378,6 +316,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
     article.dataset.xpState = expanded ? 'expanded' : displayMode;
 
     if (!expanded) {
+      article.inert = true;
       if (displayMode === 'slim_pill') {
         article.classList.add('xp-article-collapsed');
       } else if (displayMode === 'blur_tag') {
@@ -404,6 +343,7 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
         expanded,
         calmPillStyle,
         isStaged,
+        actionError,
         callbacks,
       );
       cell.insertBefore(pill, cell.firstChild);
@@ -415,7 +355,13 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
     article.dataset.xpState = evaluation ? 'keep' : 'pending';
     cell.classList.add('xp-cell-has-hover');
 
-    const hoverBar = buildHoverActionBar(doc, tweet, isAutoProtectedFollowing, callbacks);
+    const hoverBar = buildHoverActionBar(
+      doc,
+      tweet,
+      isAutoProtectedFollowing,
+      actionError,
+      callbacks,
+    );
     cell.appendChild(hoverBar);
 
     const builderBadge = buildBuilderFooterBadge(doc, evaluation);
@@ -431,6 +377,17 @@ export function renderTweetCell(opts: RenderTweetCellOptions): void {
   }
 }
 
+function buildActionErrorBadge(doc: Document, message: string): HTMLElement {
+  const badge = doc.createElement('span');
+  badge.setAttribute(XP_UI_ATTR, 'true');
+  badge.dataset.xpRole = 'action-error';
+  badge.setAttribute('role', 'alert');
+  badge.className = 'xp-action-error';
+  badge.textContent = `${message} · 可重试`;
+  badge.title = `${message}（点击按钮可重试）`;
+  return badge;
+}
+
 function buildCollapsedPillBar(
   doc: Document,
   tweet: NormalizedTweet,
@@ -439,6 +396,7 @@ function buildCollapsedPillBar(
   expanded: boolean,
   calmPillStyle: boolean,
   isStaged: boolean,
+  actionError: string | undefined,
   callbacks: TweetUiCallbacks,
 ): HTMLElement {
   const isPromotedAd = evaluation.source === 'promoted_ad';
@@ -454,6 +412,7 @@ function buildCollapsedPillBar(
     classes.push('xp-pill-calm');
     if (isPromotedAd) classes.push('xp-pill-calm-ad');
   }
+  if (actionError) classes.push('xp-has-error');
   bar.className = classes.join(' ');
 
   // Preserve full diagnostic reason + probability in hover tooltip even in Calm mode
@@ -521,6 +480,7 @@ function buildCollapsedPillBar(
     expanded ? '重新折叠此推文' : '临时展开查看原文',
     () => callbacks.onToggleExpand(tweet.tweetId, !expanded),
   );
+  expandBtn.setAttribute('aria-expanded', String(expanded));
   expandBtn.dataset.xpAction = 'toggle-expand';
   actions.appendChild(expandBtn);
 
@@ -568,6 +528,9 @@ function buildCollapsedPillBar(
     actions.appendChild(factCheckBtn);
   }
 
+  if (actionError) {
+    bar.appendChild(buildActionErrorBadge(doc, actionError));
+  }
   bar.appendChild(actions);
   return bar;
 }
@@ -598,12 +561,17 @@ function buildHoverActionBar(
   doc: Document,
   tweet: NormalizedTweet,
   isAutoProtectedFollowing: boolean,
+  actionError: string | undefined,
   callbacks: TweetUiCallbacks,
 ): HTMLElement {
   const wrap = doc.createElement('div');
   wrap.setAttribute(XP_UI_ATTR, 'true');
   wrap.dataset.xpRole = 'hover-bar';
-  wrap.className = 'xp-hover-bar';
+  wrap.className = actionError ? 'xp-hover-bar xp-has-error' : 'xp-hover-bar';
+
+  if (actionError) {
+    wrap.appendChild(buildActionErrorBadge(doc, actionError));
+  }
 
   const controls = doc.createElement('div');
   controls.className = 'xp-hover-controls';
@@ -734,11 +702,16 @@ function buildFactCheckCard(
 
   const closeBtn = createActionButton(
     doc,
-    '×',
+    '',
     'xp-btn-close',
     '关闭核查卡片',
     () => callbacks.onDismissFactCheck(tweet.tweetId),
   );
+  const closeGlyph = doc.createElement('span');
+  closeGlyph.setAttribute('aria-hidden', 'true');
+  closeGlyph.textContent = '×';
+  closeBtn.appendChild(closeGlyph);
+  closeBtn.setAttribute('aria-label', '关闭核查卡片');
   closeBtn.dataset.xpAction = 'fact-check-close';
   headerActions.appendChild(closeBtn);
 
