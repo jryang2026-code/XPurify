@@ -7,7 +7,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { build as viteBuild } from 'vite';
@@ -15,9 +15,40 @@ import { generateAllIcons } from './generate-icons.mjs';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(__dirname, '..');
-const DIST = resolve(ROOT, 'dist');
+const DEFAULT_DIST = resolve(ROOT, 'dist');
 const PUBLIC_DIR = resolve(ROOT, 'public');
 const ICONS_DIR = resolve(PUBLIC_DIR, 'icons');
+
+function resolveOutDir(argv = process.argv, env = process.env) {
+  let rawOutDir;
+  for (let i = 2; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--outdir') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('-')) {
+        throw new Error('Missing directory value for --outdir');
+      }
+      rawOutDir = next;
+      i++;
+    } else if (arg.startsWith('--outdir=')) {
+      const val = arg.slice('--outdir='.length).trim();
+      if (!val) {
+        throw new Error('Missing directory value for --outdir=');
+      }
+      rawOutDir = val;
+    }
+  }
+
+  if (!rawOutDir && typeof env.XP_OUT_DIR === 'string' && env.XP_OUT_DIR.trim()) {
+    rawOutDir = env.XP_OUT_DIR.trim();
+  }
+
+  const outDir = rawOutDir ? resolve(rawOutDir) : DEFAULT_DIST;
+  if (outDir === ROOT) {
+    throw new Error(`Refusing to use repository root as build output directory: ${outDir}`);
+  }
+  return outDir;
+}
 
 const SHARED_ALIAS = {
   '@shared': resolve(ROOT, 'src/shared'),
@@ -65,24 +96,24 @@ function ensureIcons() {
   }
 }
 
-function flattenUiHtmlFiles() {
+function flattenUiHtmlFiles(outDir) {
   const pages = ['popup', 'sidepanel', 'options'];
   for (const page of pages) {
-    const nestedPath = resolve(DIST, 'src', 'ui', page, 'index.html');
-    const flatPath = resolve(DIST, `${page}.html`);
+    const nestedPath = resolve(outDir, 'src', 'ui', page, 'index.html');
+    const flatPath = resolve(outDir, `${page}.html`);
     if (!existsSync(nestedPath)) {
       throw new Error(`Expected Vite HTML output missing: ${nestedPath}`);
     }
     let html = readFileSync(nestedPath, 'utf8');
-    // Normalize relative asset links from dist/src/ui/<page>/index.html to dist/<page>.html
+    // Normalize relative asset links from <outDir>/src/ui/<page>/index.html to <outDir>/<page>.html
     html = html.replace(/(["'])(?:\.\.\/)+assets\//g, '$1./assets/');
     html = html.replace(/(["'])\/assets\//g, '$1./assets/');
     writeFileSync(flatPath, html, 'utf8');
   }
-  rmSync(resolve(DIST, 'src'), { recursive: true, force: true });
+  rmSync(resolve(outDir, 'src'), { recursive: true, force: true });
 }
 
-async function bundleScript({ entryPoint, outfile, format }) {
+async function bundleScript({ entryPoint, outfile, format, isDebug }) {
   await esbuild.build({
     entryPoints: [entryPoint],
     outfile,
@@ -92,20 +123,21 @@ async function bundleScript({ entryPoint, outfile, format }) {
     platform: 'browser',
     target: ['chrome120'],
     charset: 'utf8',
-    minify: false,
+    minify: !isDebug,
+    sourcemap: isDebug,
     legalComments: 'none',
     plugins: [aliasPlugin()],
     define: {
-      'process.env.NODE_ENV': '"production"',
+      'process.env.NODE_ENV': JSON.stringify(isDebug ? 'development' : 'production'),
     },
   });
 }
 
-function copyStaticAssets() {
-  copyFileSync(resolve(PUBLIC_DIR, 'manifest.json'), resolve(DIST, 'manifest.json'));
-  copyFileSync(resolve(ROOT, 'src', 'content', 'content.css'), resolve(DIST, 'content.css'));
+function copyStaticAssets(outDir) {
+  copyFileSync(resolve(PUBLIC_DIR, 'manifest.json'), resolve(outDir, 'manifest.json'));
+  copyFileSync(resolve(ROOT, 'src', 'content', 'content.css'), resolve(outDir, 'content.css'));
 
-  const distIcons = resolve(DIST, 'icons');
+  const distIcons = resolve(outDir, 'icons');
   mkdirSync(distIcons, { recursive: true });
   for (const size of [16, 32, 48, 128]) {
     copyFileSync(
@@ -115,7 +147,7 @@ function copyStaticAssets() {
   }
 }
 
-function verifyArtifacts() {
+function verifyArtifacts(outDir) {
   const requiredFiles = [
     'manifest.json',
     'content-main.js',
@@ -131,30 +163,36 @@ function verifyArtifacts() {
     'icons/icon128.png',
   ];
 
-  const missing = requiredFiles.filter((rel) => !existsSync(resolve(DIST, rel)));
+  const missing = requiredFiles.filter((rel) => !existsSync(resolve(outDir, rel)));
   if (missing.length > 0) {
     throw new Error(`MV3 build verification failed; missing files: ${missing.join(', ')}`);
   }
 
   // Verify MAIN and ISOLATED content scripts contain zero static import statements (must be self-contained IIFE)
   for (const file of ['content-main.js', 'content-isolated.js']) {
-    const src = readFileSync(resolve(DIST, file), 'utf8');
+    const src = readFileSync(resolve(outDir, file), 'utf8');
     if (/^\s*import\s+/m.test(src)) {
       throw new Error(`Content script ${file} contains top-level ES import; must be self-contained IIFE.`);
     }
   }
 
-  console.log('\n[XPurify Build] Verified MV3 dist/ artifacts:');
+  const displayDir = relative(ROOT, outDir) || outDir;
+  console.log(`\n[XPurify Build] Verified MV3 ${displayDir}/ artifacts:`);
   for (const rel of requiredFiles) {
-    const bytes = statSync(resolve(DIST, rel)).size;
-    console.log(`  - dist/${rel} (${bytes} bytes)`);
+    const bytes = statSync(resolve(outDir, rel)).size;
+    console.log(`  - ${displayDir}/${rel} (${bytes} bytes)`);
   }
 }
 
 async function main() {
-  console.log('[XPurify Build] Cleaning dist/...');
-  rmSync(DIST, { recursive: true, force: true });
-  mkdirSync(DIST, { recursive: true });
+  const isDebug = process.argv.includes('--debug') || process.env.XP_DEBUG === '1';
+  const outDir = resolveOutDir(process.argv, process.env);
+  const displayDir = relative(ROOT, outDir) || outDir;
+
+  console.log(`[XPurify Build] Mode: ${isDebug ? 'debug (unminified + sourcemaps)' : 'production (minified)'}`);
+  console.log(`[XPurify Build] Cleaning ${displayDir}/...`);
+  rmSync(outDir, { recursive: true, force: true });
+  mkdirSync(outDir, { recursive: true });
 
   console.log('[XPurify Build] Ensuring PNG icons...');
   ensureIcons();
@@ -163,31 +201,37 @@ async function main() {
   await viteBuild({
     configFile: resolve(ROOT, 'vite.config.ts'),
     logLevel: 'info',
+    build: {
+      outDir,
+    },
   });
-  flattenUiHtmlFiles();
+  flattenUiHtmlFiles(outDir);
 
   console.log('[XPurify Build] Bundling MV3 scripts with esbuild...');
   await Promise.all([
     bundleScript({
       entryPoint: resolve(ROOT, 'src', 'content', 'main-hook.ts'),
-      outfile: resolve(DIST, 'content-main.js'),
+      outfile: resolve(outDir, 'content-main.js'),
       format: 'iife',
+      isDebug,
     }),
     bundleScript({
       entryPoint: resolve(ROOT, 'src', 'content', 'isolated.ts'),
-      outfile: resolve(DIST, 'content-isolated.js'),
+      outfile: resolve(outDir, 'content-isolated.js'),
       format: 'iife',
+      isDebug,
     }),
     bundleScript({
       entryPoint: resolve(ROOT, 'src', 'background', 'index.ts'),
-      outfile: resolve(DIST, 'background.js'),
+      outfile: resolve(outDir, 'background.js'),
       format: 'esm',
+      isDebug,
     }),
   ]);
 
   console.log('[XPurify Build] Copying manifest, CSS, and icons...');
-  copyStaticAssets();
-  verifyArtifacts();
+  copyStaticAssets(outDir);
+  verifyArtifacts(outDir);
   console.log('[XPurify Build] Done!');
 }
 

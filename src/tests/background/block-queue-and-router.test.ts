@@ -612,6 +612,17 @@ describe('background/block-queue & router', () => {
       expect((await getSettings()).api.geminiApiKey).toBe('test-secret-byok-key-001');
     }
 
+    // Invalid IMPORT_CONFIG is rejected and never corrupts existing settings/key
+    const badImpRes = await handleRuntimeMessage(
+      { type: 'IMPORT_CONFIG', json: JSON.stringify({ app: 'xpurify', settings: { filter: { displayMode: 'invalid' } } }) },
+      optionsSender,
+    );
+    expect(badImpRes.ok).toBe(false);
+    if (!badImpRes.ok) {
+      expect(badImpRes.error).toContain('filter.displayMode');
+    }
+    expect((await getSettings()).api.geminiApiKey).toBe('test-secret-byok-key-001');
+
     // Stage -> Dismiss -> Remove lifecycle
     const stageRes = await handleRuntimeMessage(
       {
@@ -1030,5 +1041,33 @@ describe('background/block-queue & router', () => {
     // Resetting circuit breaker returns badge to '' while showBadgeCount === false
     await resetCircuitBreaker();
     expect(env.badgeText).toBe('');
+
+    // 5. Badge counts pending + failed identically to Popup and Side Panel (excludes in_progress & terminal)
+    await upsertStagingQueueItem({
+      handle: 'FailedBot',
+      displayName: 'Failed Bot',
+      reason: 'AI 自动回复 Bot',
+      confidence: 0.92,
+      sourceTweetId: 'tw_badge_failed',
+      sourceTweetSnippet: 'Great insight!',
+      flaggedCount: 2,
+      status: 'failed',
+    });
+    await upsertStagingQueueItem({
+      handle: 'InProgressBot',
+      displayName: 'In Progress Bot',
+      reason: 'AI 自动回复 Bot',
+      confidence: 0.91,
+      sourceTweetId: 'tw_badge_prog',
+      sourceTweetSnippet: 'So true!',
+      flaggedCount: 2,
+      status: 'in_progress',
+    });
+    await handleRuntimeMessage(
+      { type: 'UPDATE_SETTINGS', patch: { safety: { showBadgeCount: true } } },
+      optionsSender,
+    );
+    // 2 pending + 1 failed = 3 (in_progress excluded)
+    expect(env.badgeText).toBe('3');
   });
 });

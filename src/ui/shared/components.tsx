@@ -1,4 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useState,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -99,7 +106,7 @@ export function ToggleSwitch({
       data-testid={testId}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]/60 disabled:cursor-not-allowed disabled:opacity-45 ${trackCls} ${
+      className={`xp-focus-ring relative inline-flex shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 ${trackCls} ${
         checked ? activeBg : 'bg-slate-700/80'
       }`}
     >
@@ -108,6 +115,31 @@ export function ToggleSwitch({
       />
     </button>
   );
+}
+
+// ----------------------------------------------------------------------------
+// Shared Form Field Primitives (backed by .xp-field in src/ui/shared.css)
+// ----------------------------------------------------------------------------
+
+export function FormInput({
+  className = '',
+  ...props
+}: InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={`xp-field ${className}`.trim()} />;
+}
+
+export function FormSelect({
+  className = '',
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select {...props} className={`xp-field ${className}`.trim()} />;
+}
+
+export function FormTextarea({
+  className = '',
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea {...props} className={`xp-field ${className}`.trim()} />;
 }
 
 // ----------------------------------------------------------------------------
@@ -371,22 +403,28 @@ export function ToastBanner({
 
   return (
     <div
-      role="status"
-      data-testid="toast-banner"
-      className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs shadow-lg backdrop-blur ${styles}`}
+      data-testid="toast-overlay"
+      className="pointer-events-none fixed right-3 bottom-3 left-3 z-50 flex justify-end"
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <Icon className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate">{toast.text}</span>
-      </div>
-      <button
-        type="button"
-        onClick={onDismiss}
-        aria-label="关闭提示"
-        className="shrink-0 cursor-pointer rounded p-0.5 opacity-75 hover:opacity-100"
+      <div
+        role={toast.tone === 'error' ? 'alert' : 'status'}
+        data-testid="toast-banner"
+        data-tone={toast.tone}
+        className={`pointer-events-auto flex w-full max-w-md items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs shadow-lg backdrop-blur ${styles}`}
       >
-        <X className="h-3.5 w-3.5" />
-      </button>
+        <div className="flex min-w-0 items-center gap-2">
+          <Icon className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{toast.text}</span>
+        </div>
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="关闭提示"
+          className="shrink-0 cursor-pointer rounded p-0.5 opacity-75 hover:opacity-100"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
     </div>
   );
 }

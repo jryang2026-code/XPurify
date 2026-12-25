@@ -12,6 +12,7 @@ import {
   ToggleSwitch,
 } from '@ui/shared/components';
 import { DataMaintenanceSection } from './DataMaintenanceSection';
+import { MutedKeywordsSection } from './MutedKeywordsSection';
 import { SafetyEscalationSection } from './SafetyEscalationSection';
 import { ScopeDisplaySection } from './ScopeDisplaySection';
 
@@ -35,6 +36,7 @@ export function ListsAndDataSection({
   const [resettingBreaker, setResettingBreaker] = useState(false);
   const breakerActive = isCircuitBreakerActive(circuitBreaker);
   const { escalation } = settings.filter;
+  const mutedKeywordsCount = settings.filter.mutedKeywords?.length ?? 0;
   const { safety } = settings;
 
   const handleReset = async () => {
@@ -56,6 +58,31 @@ export function ListsAndDataSection({
 
       {/* Scan Scope, Display Mode & Handle Lists */}
       <ScopeDisplaySection settings={settings} onPatch={onPatch} />
+
+      {/* Progressive Disclosure: $0 Local Keyword & Regex Mute */}
+      <details
+        data-testid="drawer-muted-keywords"
+        className="xp-drawer group rounded-xl border border-slate-800/90 bg-[#11161D]"
+      >
+        <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-xs font-semibold text-slate-200 select-none hover:text-slate-50">
+          <div className="flex items-center gap-2">
+            <ChevronRight
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 group-open:rotate-90"
+            />
+            <span>本地关键词与正则屏蔽（$0 成本）</span>
+          </div>
+          <span
+            data-testid="badge-muted-keywords-summary"
+            className="xp-tabular shrink-0 text-[11px] font-normal text-slate-400"
+          >
+            {mutedKeywordsCount > 0 ? `已配置 ${mutedKeywordsCount} 条规则` : '未配置 · 无需 API Key'}
+          </span>
+        </summary>
+        <div className="border-t border-slate-800/80 p-3.5">
+          <MutedKeywordsSection settings={settings} onPatch={onPatch} />
+        </div>
+      </details>
 
       {/* Quiet De-Noising Preferences */}
       <SectionCard
@@ -115,6 +142,7 @@ export function ListsAndDataSection({
 
       {/* Data Export / Import & Cache Maintenance */}
       <DataMaintenanceSection
+        settings={settings}
         onSettingsReplaced={onSettingsReplaced}
         onPatch={onPatch}
         onNotify={onNotify}

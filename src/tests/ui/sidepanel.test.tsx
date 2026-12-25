@@ -1,3 +1,4 @@
+import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeSettingsPatch } from '@shared/storage';
 import type { BatchExecutionState, FactCheckResult } from '@shared/types';
@@ -98,11 +99,34 @@ describe('SidePanelApp', () => {
       ),
     ).toBe(true);
 
-    // Multi-select a single item and run batch local mute -> sends ONLY selected handle
+    // With zero rows selected, all 3 bulk buttons are disabled and cannot start batch execution
+    expect(
+      (container.querySelector('[data-testid="btn-batch-block"]') as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (container.querySelector('[data-testid="btn-batch-mute"]') as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (container.querySelector('[data-testid="btn-batch-local-mute"]') as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    await clickEl(container.querySelector('[data-testid="btn-batch-block"]'));
+    expect(ctrl.sentMessages.some((m) => m.type === 'START_BATCH_EXECUTION')).toBe(false);
+
+    // Multi-select a single item -> bulk button labels show live count, local mute runs on single click
     const selectCheckboxBtn = firstCard?.querySelector(
       'button[aria-label="选择 @AiBot_Reply99"]',
     );
     await clickEl(selectCheckboxBtn ?? null);
+    expect(container.querySelector('[data-testid="btn-batch-block"]')?.textContent).toContain(
+      '批量拉黑 (1)',
+    );
+    expect(container.querySelector('[data-testid="btn-batch-mute"]')?.textContent).toContain(
+      '批量静音 (1)',
+    );
+    expect(container.querySelector('[data-testid="btn-batch-local-mute"]')?.textContent).toContain(
+      '本地屏蔽 (1)',
+    );
     await clickEl(container.querySelector('[data-testid="btn-batch-local-mute"]'));
     expect(
       ctrl.sentMessages.some(
@@ -138,7 +162,8 @@ describe('SidePanelApp', () => {
     await clickEl(stopBtn ?? null);
     expect(ctrl.sentMessages.some((m) => m.type === 'CANCEL_BATCH_EXECUTION')).toBe(true);
 
-    // Trigger circuit breaker via broadcast -> disables native batch block but keeps local_mute enabled
+    // Re-select a row, then trigger circuit breaker via broadcast -> disables native batch block but keeps local_mute enabled
+    await clickEl(selectCheckboxBtn ?? null);
     await ctrl.emitBroadcast({
       type: 'XP_BROADCAST_CIRCUIT_BREAKER',
       state: {
@@ -391,5 +416,182 @@ describe('SidePanelApp', () => {
     expect(buttonLabels).not.toContain('入拉黑队列');
     expect(buttonLabels).not.toContain('联网核查');
     expect(buttonLabels).not.toContain('信任作者');
+  });
+
+  it('shows fixed error toast for failed whitelist and local-mute removals and keeps error toasts visible for 6000ms', async () => {
+    const snapshot = createMockSnapshot({
+      settings: {
+        ...createMockSnapshot().settings,
+        filter: {
+          ...createMockSnapshot().settings.filter,
+          whitelistHandles: ['alice_dev'],
+          localMuteHandles: ['spam_bot'],
+        },
+      },
+    });
+
+    installChromeMock((msg) => {
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot };
+      }
+      if (msg.type === 'UNTRUST_AUTHOR') {
+        return { ok: false, error: '移除白名单存储失败' };
+      }
+      if (msg.type === 'LOCAL_UNMUTE_AUTHOR') {
+        return { ok: false, error: '取消本地屏蔽存储失败' };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<SidePanelApp />);
+    const { container } = harness;
+
+    await clickEl(container.querySelector('[data-testid="sidepanel-tab-authors"]'));
+    const listsSubBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('白名单 & 屏蔽'),
+    );
+    await clickEl(listsSubBtn ?? null);
+
+    vi.useFakeTimers();
+    try {
+      // Failed whitelist removal triggers error toast inside fixed viewport overlay
+      const untrustBtn = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="移出白名单 @alice_dev"]',
+      );
+      await act(async () => {
+        untrustBtn?.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const overlay = container.querySelector('[data-testid="toast-overlay"]');
+      const banner = container.querySelector('[data-testid="toast-banner"]');
+      expect(overlay?.className).toContain('fixed');
+      expect(overlay?.className).toContain('pointer-events-none');
+      expect(banner?.className).toContain('pointer-events-auto');
+      expect(banner?.getAttribute('role')).toBe('alert');
+      expect(banner?.getAttribute('data-tone')).toBe('error');
+      expect(banner?.textContent).toContain('移除白名单存储失败');
+
+      // Still visible after 4000ms (longer than 3600ms info/success timeout), dismissed after 6000ms
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000);
+      });
+      expect(container.querySelector('[data-testid="toast-banner"]')).not.toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2100);
+      });
+      expect(container.querySelector('[data-testid="toast-banner"]')).toBeNull();
+
+      // Failed local-mute removal triggers error toast
+      const unmuteBtn = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="取消本地屏蔽 @spam_bot"]',
+      );
+      await act(async () => {
+        unmuteBtn?.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('[data-testid="toast-banner"]')?.textContent).toContain(
+        '取消本地屏蔽存储失败',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('requires inline confirmation for native bulk block/mute with remaining quota and renders uncapped daily AI bot count & unified queue badge', async () => {
+    const base = createMockSnapshot();
+    const first = base.stagingQueue[0]!;
+    const second = base.stagingQueue[1]!;
+    const snapshot = createMockSnapshot({
+      todayStats: {
+        ...base.todayStats,
+        hiddenTweets: 92,
+        aiBotsCaught: 75,
+      },
+      recentHidden: [],
+      stagingQueue: [
+        { ...first, status: 'pending' },
+        { ...second, status: 'failed' },
+        { ...first, handleLower: 'inprog_bot', handle: 'InProg_Bot', status: 'in_progress' },
+        { ...first, handleLower: 'blocked_bot', handle: 'Blocked_Bot', status: 'blocked' },
+      ],
+    });
+
+    const ctrl = installChromeMock((msg) => {
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot };
+      }
+      if (msg.type === 'START_BATCH_EXECUTION') {
+        return {
+          ok: true,
+          state: {
+            ...snapshot.batchState,
+            running: true,
+            paused: false,
+            actionType: msg.actionType,
+            pendingHandles: msg.handles ?? [],
+            totalCount: (msg.handles ?? []).length,
+            completedCount: 0,
+            failedCount: 0,
+          },
+        };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<SidePanelApp />);
+    const { container } = harness;
+
+    // Queue tab badge counts pending + failed = 2 (excludes in_progress & blocked)
+    expect(container.querySelector('[data-testid="sidepanel-tab-queue"]')?.textContent).toContain(
+      '2',
+    );
+
+    // Select both actionable rows
+    const selectFirst = container.querySelector('button[aria-label="选择 @AiBot_Reply99"]');
+    const selectSecond = container.querySelector('button[aria-label="选择 @Hype_Guru"]');
+    await clickEl(selectFirst);
+    await clickEl(selectSecond);
+
+    // Clicking batch block opens inline confirmation bar instead of starting immediately
+    await clickEl(container.querySelector('[data-testid="btn-batch-block"]'));
+    expect(ctrl.sentMessages.some((m) => m.type === 'START_BATCH_EXECUTION')).toBe(false);
+
+    const confirmBar = container.querySelector('[data-testid="batch-confirm-bar"]');
+    expect(confirmBar).not.toBeNull();
+    expect(confirmBar?.textContent).toContain('2');
+    expect(confirmBar?.textContent).toContain('X 原生拉黑');
+    // Remaining quota: daily 25 - 3 = 22/25, 15m 5 - 1 = 4/5
+    expect(confirmBar?.textContent).toContain('22/25');
+    expect(confirmBar?.textContent).toContain('4/5');
+
+    // Cancel dismisses inline bar without starting batch
+    await clickEl(container.querySelector('[data-testid="btn-cancel-batch-confirm"]'));
+    expect(container.querySelector('[data-testid="batch-confirm-bar"]')).toBeNull();
+    expect(ctrl.sentMessages.some((m) => m.type === 'START_BATCH_EXECUTION')).toBe(false);
+
+    // Open mute confirmation and confirm
+    await clickEl(container.querySelector('[data-testid="btn-batch-mute"]'));
+    expect(container.querySelector('[data-testid="batch-confirm-bar"]')?.textContent).toContain(
+      'X 原生静音',
+    );
+    await clickEl(container.querySelector('[data-testid="btn-confirm-batch"]'));
+    expect(
+      ctrl.sentMessages.some(
+        (m) =>
+          m.type === 'START_BATCH_EXECUTION' &&
+          m.actionType === 'mute' &&
+          Array.isArray(m.handles) &&
+          m.handles.length === 2 &&
+          m.handles.includes('aibot_reply99') &&
+          m.handles.includes('hype_guru'),
+      ),
+    ).toBe(true);
+
+    // Switch to Stats tab -> displays uncapped aiBotsCaught (75) even though recentHidden is empty
+    await clickEl(container.querySelector('[data-testid="sidepanel-tab-stats"]'));
+    expect(container.querySelector('[data-testid="metric-today-ai-bots"]')?.textContent).toBe('75');
   });
 });

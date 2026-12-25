@@ -52,12 +52,22 @@ export function OptionsApp() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
 
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
   const notify = useCallback((tone: ToastMessage['tone'], text: string) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ id: Date.now(), tone, text });
+    const durationMs = tone === 'error' ? 6000 : 3600;
     toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
       setToast(null);
-    }, 3600);
+    }, durationMs);
   }, []);
 
   const loadInitial = useCallback(async () => {
@@ -249,7 +259,7 @@ export function OptionsApp() {
             </header>
 
             {/* Toast Feedback */}
-            <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
+            <ToastBanner toast={toast} onDismiss={dismissToast} />
 
             {loading && !settings ? (
               <div className="space-y-3" data-testid="options-loading">

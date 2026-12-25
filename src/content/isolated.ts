@@ -45,6 +45,14 @@ const BATCH_DEBOUNCE_MS = 150;
 const MAX_HOME_BATCH_SIZE = 5;
 const MAX_REPLY_BATCH_SIZE = 8;
 const MAX_CONCURRENT_EVAL_BATCHES = 4;
+const ACTION_ERROR_TIMEOUT_MS = 5000;
+
+interface AuthorStateSnapshot {
+  wasUnprotectedFollowing: boolean;
+  wasWhitelisted: boolean;
+  wasStaged: boolean;
+  decisionsByTweetId: Map<string, TweetEvaluationResult | undefined>;
+}
 
 function setBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
   if (map.has(key)) {
@@ -124,6 +132,8 @@ export class XPurifyContentController {
   private resolvedTweets = new Map<string, NormalizedTweet>();
   private decisions = new Map<string, TweetEvaluationResult>();
   private factChecks = new Map<string, FactCheckCardState>();
+  private actionErrors = new Map<string, string>();
+  private actionErrorTimers = new Map<string, number>();
   private expandedTweets = new Set<string>();
   private stagedHandles = new Set<string>();
   private inFlightIds = new Set<string>();
@@ -218,6 +228,12 @@ export class XPurifyContentController {
       this.batchTimer = null;
     }
 
+    for (const timer of this.actionErrorTimers.values()) {
+      this.win.clearTimeout(timer);
+    }
+    this.actionErrorTimers.clear();
+    this.actionErrors.clear();
+
     this.themeObserver?.disconnect();
     this.themeObserver = null;
     this.tracker?.stop();
@@ -256,6 +272,9 @@ export class XPurifyContentController {
   private applySettingsUpdate(nextSettings: PublicExtensionSettings): void {
     const prevEnabled = this.settings.enabled;
     const prevHasApiKey = this.settings.api.hasApiKey;
+    const prevMutedKeywordsKey = (this.settings.filter.mutedKeywords ?? []).join('\0');
+    const nextMutedKeywordsKey = (nextSettings.filter.mutedKeywords ?? []).join('\0');
+    const mutedKeywordsChanged = prevMutedKeywordsKey !== nextMutedKeywordsKey;
     this.settings = nextSettings;
 
     const currentCtx = this.tracker?.getContext() ?? 'unknown';
@@ -271,11 +290,20 @@ export class XPurifyContentController {
     const becameEnabled = !prevEnabled && nextSettings.enabled;
     const keyBecameReady = !prevHasApiKey && nextSettings.api.hasApiKey;
 
-    // Re-render all currently mounted cells (e.g. displayMode changed, re-enabled, or API key added)
+    if (mutedKeywordsChanged) {
+      this.decisions.clear();
+    }
+
+    // Re-render all currently mounted cells (e.g. displayMode changed, re-enabled, or API key/keywords updated)
     const mounted = this.tracker?.getMountedCells() ?? [];
     for (const entry of mounted) {
       this.renderMountedEntry(entry);
-      if (becameEnabled || keyBecameReady || !this.decisions.has(entry.tweetId)) {
+      if (
+        becameEnabled ||
+        keyBecameReady ||
+        mutedKeywordsChanged ||
+        !this.decisions.has(entry.tweetId)
+      ) {
         if (entry.isVisible) {
           this.enqueueForEvaluation(entry);
         }
@@ -603,48 +631,77 @@ export class XPurifyContentController {
       },
 
       onTrustAuthor: (tweet) => {
-        this.applyAuthorStateChange(tweet.author.handleLower, 'trusted');
-        void sendRuntimeMessage({
-          type: 'TRUST_AUTHOR',
-          handle: tweet.author.handle,
-          displayName: tweet.author.displayName,
-          userId: tweet.author.userId || undefined,
-          tweetId: tweet.tweetId,
-        });
-      },
+        const norm = normalizeHandle(tweet.author.handleLower);
+        this.clearTweetActionError(tweet.tweetId);
+        const snapshot = this.snapshotAuthorState(norm);
+        this.applyAuthorStateChange(norm, 'trusted');
 
-      onLocalMuteAuthor: (tweet) => {
-        this.applyAuthorStateChange(tweet.author.handleLower, 'local_muted');
-        void sendRuntimeMessage({
-          type: 'LOCAL_MUTE_AUTHOR',
-          handle: tweet.author.handle,
-          displayName: tweet.author.displayName,
-          userId: tweet.author.userId || undefined,
-          tweetId: tweet.tweetId,
-          reason: '手动本地屏蔽',
-        });
-      },
-
-      onStageAuthor: (tweet, evaluation) => {
-        this.stagedHandles.add(tweet.author.handleLower);
-        const mounted = this.tracker?.findMountedByTweetId(tweet.tweetId);
-        if (mounted) this.renderMountedEntry(mounted);
-
-        void sendRuntimeMessage({
-          type: 'STAGE_AUTHOR',
-          item: {
+        void (async () => {
+          const res = await sendRuntimeMessage({
+            type: 'TRUST_AUTHOR',
             handle: tweet.author.handle,
             displayName: tweet.author.displayName,
             userId: tweet.author.userId || undefined,
-            avatarUrl: tweet.author.avatarUrl,
-            reason: evaluation?.primaryReason || '手动加入待拉黑队列',
-            dimensionId: evaluation?.primaryDimensionId,
-            confidence: evaluation?.primaryProbability ?? 0.9,
-            sourceTweetId: tweet.tweetId,
-            sourceTweetSnippet: tweet.text.slice(0, 180),
-            flaggedCount: 1,
-          },
-        });
+            tweetId: tweet.tweetId,
+          });
+          if (!res.ok) {
+            this.setTweetActionError(tweet.tweetId, res.error || '加入白名单失败');
+            this.restoreAuthorState(norm, snapshot, tweet.tweetId);
+          }
+        })();
+      },
+
+      onLocalMuteAuthor: (tweet) => {
+        const norm = normalizeHandle(tweet.author.handleLower);
+        this.clearTweetActionError(tweet.tweetId);
+        const snapshot = this.snapshotAuthorState(norm);
+        this.applyAuthorStateChange(norm, 'local_muted');
+
+        void (async () => {
+          const res = await sendRuntimeMessage({
+            type: 'LOCAL_MUTE_AUTHOR',
+            handle: tweet.author.handle,
+            displayName: tweet.author.displayName,
+            userId: tweet.author.userId || undefined,
+            tweetId: tweet.tweetId,
+            reason: '手动本地屏蔽',
+          });
+          if (!res.ok) {
+            this.setTweetActionError(tweet.tweetId, res.error || '本地屏蔽失败');
+            this.restoreAuthorState(norm, snapshot, tweet.tweetId);
+          }
+        })();
+      },
+
+      onStageAuthor: (tweet, evaluation) => {
+        const norm = normalizeHandle(tweet.author.handleLower);
+        this.clearTweetActionError(tweet.tweetId);
+        const snapshot = this.snapshotAuthorState(norm);
+        this.stagedHandles.add(norm);
+        const mounted = this.tracker?.findMountedByTweetId(tweet.tweetId);
+        if (mounted) this.renderMountedEntry(mounted);
+
+        void (async () => {
+          const res = await sendRuntimeMessage({
+            type: 'STAGE_AUTHOR',
+            item: {
+              handle: tweet.author.handle,
+              displayName: tweet.author.displayName,
+              userId: tweet.author.userId || undefined,
+              avatarUrl: tweet.author.avatarUrl,
+              reason: evaluation?.primaryReason || '手动加入待拉黑队列',
+              dimensionId: evaluation?.primaryDimensionId,
+              confidence: evaluation?.primaryProbability ?? 0.9,
+              sourceTweetId: tweet.tweetId,
+              sourceTweetSnippet: tweet.text.slice(0, 180),
+              flaggedCount: 1,
+            },
+          });
+          if (!res.ok) {
+            this.setTweetActionError(tweet.tweetId, res.error || '加入待拉黑队列失败');
+            this.restoreAuthorState(norm, snapshot, tweet.tweetId);
+          }
+        })();
       },
 
       onFactCheck: (tweet, forceRefresh = false) => {
@@ -658,7 +715,9 @@ export class XPurifyContentController {
       },
 
       onToggleFollowingOverride: (tweet, unprotect) => {
-        const norm = tweet.author.handleLower;
+        const norm = normalizeHandle(tweet.author.handleLower);
+        this.clearTweetActionError(tweet.tweetId);
+        const snapshot = this.snapshotAuthorState(norm);
         const currentList = this.settings.filter.unprotectedFollowingHandles;
         if (unprotect && !currentList.includes(norm)) {
           this.settings = {
@@ -682,13 +741,18 @@ export class XPurifyContentController {
         // Await background storage persistence BEFORE triggering re-evaluation so
         // EVALUATE_TWEETS never races ahead of chrome.storage.local update.
         void (async () => {
-          await sendRuntimeMessage({
+          const res = await sendRuntimeMessage({
             type: 'TOGGLE_FOLLOWING_PROTECTION_OVERRIDE',
             handle: tweet.author.handle,
             unprotect,
             tweetId: tweet.tweetId,
           });
-          this.applyAuthorStateChange(norm, unprotect ? 'normal' : 'trusted');
+          if (res.ok) {
+            this.applyAuthorStateChange(norm, unprotect ? 'normal' : 'trusted');
+          } else {
+            this.setTweetActionError(tweet.tweetId, res.error || '更新净化保护失败');
+            this.restoreAuthorState(norm, snapshot, tweet.tweetId);
+          }
         })();
       },
     };
@@ -762,6 +826,7 @@ export class XPurifyContentController {
     const evaluation = this.decisions.get(entry.tweetId);
     const expanded = this.expandedTweets.has(entry.tweetId);
     const factCheckState = this.factChecks.get(entry.tweetId);
+    const actionError = this.actionErrors.get(entry.tweetId);
     const isAutoProtectedFollowing =
       tweet.author.viewerFollowing &&
       this.settings.filter.scope.protectFollowing &&
@@ -779,8 +844,125 @@ export class XPurifyContentController {
       isAutoProtectedFollowing,
       stagedHandles: this.stagedHandles,
       factCheckState,
+      actionError,
       callbacks: this.createUiCallbacks(),
     });
+  }
+
+  private setTweetActionError(tweetId: string, message: string): void {
+    const prevTimer = this.actionErrorTimers.get(tweetId);
+    if (prevTimer !== undefined) {
+      this.win.clearTimeout(prevTimer);
+    }
+    this.actionErrors.set(tweetId, message);
+    const timer = this.win.setTimeout(() => {
+      this.actionErrorTimers.delete(tweetId);
+      if (this.actionErrors.delete(tweetId)) {
+        const mounted = this.tracker?.findMountedByTweetId(tweetId);
+        if (mounted) this.renderMountedEntry(mounted);
+      }
+    }, ACTION_ERROR_TIMEOUT_MS);
+    this.actionErrorTimers.set(tweetId, timer);
+  }
+
+  private clearTweetActionError(tweetId: string): void {
+    const prevTimer = this.actionErrorTimers.get(tweetId);
+    if (prevTimer !== undefined) {
+      this.win.clearTimeout(prevTimer);
+      this.actionErrorTimers.delete(tweetId);
+    }
+    this.actionErrors.delete(tweetId);
+  }
+
+  private snapshotAuthorState(handleLower: string): AuthorStateSnapshot {
+    const norm = normalizeHandle(handleLower);
+    const decisionsByTweetId = new Map<string, TweetEvaluationResult | undefined>();
+    for (const [tweetId, evalRes] of this.decisions) {
+      if (evalRes.authorHandleLower === norm) {
+        decisionsByTweetId.set(tweetId, evalRes);
+      }
+    }
+    for (const entry of this.tracker?.getMountedCells() ?? []) {
+      const tweet = this.resolvedTweets.get(entry.tweetId);
+      if (tweet && tweet.author.handleLower === norm && !decisionsByTweetId.has(entry.tweetId)) {
+        decisionsByTweetId.set(entry.tweetId, this.decisions.get(entry.tweetId));
+      }
+    }
+    return {
+      wasUnprotectedFollowing: this.settings.filter.unprotectedFollowingHandles.includes(norm),
+      wasWhitelisted: this.settings.filter.whitelistHandles.includes(norm),
+      wasStaged: this.stagedHandles.has(norm),
+      decisionsByTweetId,
+    };
+  }
+
+  private restoreAuthorState(
+    handleLower: string,
+    snapshot: AuthorStateSnapshot,
+    sourceTweetId?: string,
+  ): void {
+    const norm = normalizeHandle(handleLower);
+    if (norm) {
+      const currentUnprotected = this.settings.filter.unprotectedFollowingHandles;
+      const hasUnprotected = currentUnprotected.includes(norm);
+      let nextUnprotected = currentUnprotected;
+      if (snapshot.wasUnprotectedFollowing && !hasUnprotected) {
+        nextUnprotected = [...currentUnprotected, norm];
+      } else if (!snapshot.wasUnprotectedFollowing && hasUnprotected) {
+        nextUnprotected = currentUnprotected.filter((h) => h !== norm);
+      }
+
+      const currentWhitelist = this.settings.filter.whitelistHandles;
+      const hasWhitelist = currentWhitelist.includes(norm);
+      let nextWhitelist = currentWhitelist;
+      if (snapshot.wasWhitelisted && !hasWhitelist) {
+        nextWhitelist = [...currentWhitelist, norm];
+      } else if (!snapshot.wasWhitelisted && hasWhitelist) {
+        nextWhitelist = currentWhitelist.filter((h) => h !== norm);
+      }
+
+      if (nextUnprotected !== currentUnprotected || nextWhitelist !== currentWhitelist) {
+        this.settings = {
+          ...this.settings,
+          filter: {
+            ...this.settings.filter,
+            unprotectedFollowingHandles: nextUnprotected,
+            whitelistHandles: nextWhitelist,
+          },
+        };
+      }
+    }
+
+    if (snapshot.wasStaged) {
+      this.stagedHandles.add(norm);
+    } else {
+      this.stagedHandles.delete(norm);
+    }
+
+    for (const [tweetId, evalRes] of Array.from(this.decisions.entries())) {
+      if (evalRes.authorHandleLower === norm && !snapshot.decisionsByTweetId.has(tweetId)) {
+        this.decisions.delete(tweetId);
+      }
+    }
+    for (const [tweetId, prevEval] of snapshot.decisionsByTweetId) {
+      if (prevEval === undefined) {
+        this.decisions.delete(tweetId);
+      } else {
+        this.decisions.set(tweetId, prevEval);
+      }
+    }
+
+    let renderedSource = false;
+    for (const entry of this.tracker?.getMountedCells() ?? []) {
+      const tweet = this.resolvedTweets.get(entry.tweetId);
+      if (!tweet || tweet.author.handleLower !== norm) continue;
+      this.renderMountedEntry(entry);
+      if (entry.tweetId === sourceTweetId) renderedSource = true;
+    }
+    if (sourceTweetId && !renderedSource) {
+      const mounted = this.tracker?.findMountedByTweetId(sourceTweetId);
+      if (mounted) this.renderMountedEntry(mounted);
+    }
   }
 
   private applyAuthorStateChange(
