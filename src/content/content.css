@@ -254,8 +254,38 @@ article.xp-article-blurred {
 }
 
 .xp-pill-bar.xp-pill-calm:hover .xp-pill-actions,
-.xp-pill-bar.xp-pill-calm:focus-within .xp-pill-actions {
+.xp-pill-bar.xp-pill-calm:focus-within .xp-pill-actions,
+.xp-pill-bar.xp-pill-calm.xp-has-error .xp-pill-actions {
   opacity: 1;
+  pointer-events: auto;
+}
+
+.xp-pill-bar.xp-pill-calm.xp-has-error {
+  opacity: 1;
+  background: var(--xp-bg);
+  border-color: rgba(244, 63, 94, 0.45);
+}
+
+.xp-pill-bar.xp-has-error {
+  flex-wrap: wrap;
+  border-color: rgba(244, 63, 94, 0.45);
+}
+
+.xp-action-error {
+  display: inline-flex;
+  align-items: center;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--xp-rose-bg);
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  color: var(--xp-rose);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
   pointer-events: auto;
 }
 
@@ -473,7 +503,8 @@ div[role="article"] > .xp-hover-bar {
 
 div[data-testid="cellInnerDiv"].xp-cell-has-hover:hover .xp-hover-controls,
 div[role="article"].xp-cell-has-hover:hover .xp-hover-controls,
-.xp-hover-bar:focus-within .xp-hover-controls {
+.xp-hover-bar:focus-within .xp-hover-controls,
+.xp-hover-bar.xp-has-error .xp-hover-controls {
   opacity: 1;
   transform: translateY(0);
   pointer-events: auto;

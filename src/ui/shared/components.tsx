@@ -371,22 +371,28 @@ export function ToastBanner({
 
   return (
     <div
-      role="status"
-      data-testid="toast-banner"
-      className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs shadow-lg backdrop-blur ${styles}`}
+      data-testid="toast-overlay"
+      className="pointer-events-none fixed right-3 bottom-3 left-3 z-50 flex justify-end"
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <Icon className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate">{toast.text}</span>
-      </div>
-      <button
-        type="button"
-        onClick={onDismiss}
-        aria-label="关闭提示"
-        className="shrink-0 cursor-pointer rounded p-0.5 opacity-75 hover:opacity-100"
+      <div
+        role={toast.tone === 'error' ? 'alert' : 'status'}
+        data-testid="toast-banner"
+        data-tone={toast.tone}
+        className={`pointer-events-auto flex w-full max-w-md items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs shadow-lg backdrop-blur ${styles}`}
       >
-        <X className="h-3.5 w-3.5" />
-      </button>
+        <div className="flex min-w-0 items-center gap-2">
+          <Icon className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{toast.text}</span>
+        </div>
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="关闭提示"
+          className="shrink-0 cursor-pointer rounded p-0.5 opacity-75 hover:opacity-100"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
     </div>
   );
 }
