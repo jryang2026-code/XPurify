@@ -223,4 +223,29 @@ describe('PopupApp', () => {
       harness.container.querySelector('[data-testid="popup-intensity-custom"]')?.textContent,
     ).toBe('自定义');
   });
+
+  it('counts pending and failed staging queue items while excluding in_progress and terminal items', async () => {
+    const base = createMockSnapshot();
+    const first = base.stagingQueue[0]!;
+    const snapshot = createMockSnapshot({
+      stagingQueue: [
+        { ...first, handleLower: 'p1', handle: 'P1', status: 'pending' },
+        { ...first, handleLower: 'f1', handle: 'F1', status: 'failed' },
+        { ...first, handleLower: 'ip1', handle: 'IP1', status: 'in_progress' },
+        { ...first, handleLower: 'b1', handle: 'B1', status: 'blocked' },
+      ],
+    });
+
+    installChromeMock((msg) => {
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<PopupApp />);
+    expect(harness.container.querySelector('[data-testid="metric-pending-queue"]')?.textContent).toBe(
+      '2',
+    );
+  });
 });

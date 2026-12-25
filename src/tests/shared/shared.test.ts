@@ -14,6 +14,7 @@ import {
   appendAuditEntry,
   buildIntensityPresetPatch,
   clearAllData,
+  countActionableQueueItems,
   countStagingQueueByStatus,
   detectIntensityPreset,
   exportSettingsJson,
@@ -1149,6 +1150,29 @@ describe('shared/db', () => {
     expect(week).toHaveLength(7);
     expect(week[6]?.date).toBe('2026-12-14');
     expect(week[6]?.stage1Calls).toBe(2);
+    expect(week[6]?.aiBotsCaught).toBe(0);
+  });
+
+  it('counts only pending and failed entries in countActionableQueueItems and defaults missing aiBotsCaught safely', async () => {
+    expect(
+      countActionableQueueItems([
+        { status: 'pending' },
+        { status: 'failed' },
+        { status: 'in_progress' },
+        { status: 'blocked' },
+        { status: 'muted' },
+        { status: 'local_muted' },
+        { status: 'dismissed' },
+        { status: 'pending' },
+      ]),
+    ).toBe(3);
+
+    // Increment aiBotsCaught on a fresh record and verify accumulation
+    await incrementDailyUsage({ hiddenTweets: 3, aiBotsCaught: 2 }, '2026-12-15');
+    await incrementDailyUsage({ hiddenTweets: 1, aiBotsCaught: 1 }, '2026-12-15');
+    const usage = await getDailyUsage('2026-12-15');
+    expect(usage.hiddenTweets).toBe(4);
+    expect(usage.aiBotsCaught).toBe(3);
   });
 
   it('upgrades v1 IndexedDB to v2, creates by_action_evaluatedAt, and returns deterministic hidden evaluations', async () => {

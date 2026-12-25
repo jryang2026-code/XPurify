@@ -11,7 +11,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { INTENSITY_PRESET_CONFIGS } from '@shared/constants';
-import { buildIntensityPresetPatch, isCircuitBreakerActive } from '@shared/storage';
+import {
+  buildIntensityPresetPatch,
+  countActionableQueueItems,
+  isCircuitBreakerActive,
+} from '@shared/storage';
 import type { FilterIntensityPreset } from '@shared/types';
 import {
   ApiKeyMissingBanner,
@@ -52,9 +56,7 @@ export function PopupApp() {
   const settings = snapshot?.settings;
   const hasApiKey = Boolean(settings?.api.geminiApiKey.trim());
   const apiTier = settings?.api.apiTier ?? 'paid';
-  const pendingQueueCount = snapshot
-    ? snapshot.stagingQueue.filter((item) => item.status === 'pending').length
-    : 0;
+  const pendingQueueCount = snapshot ? countActionableQueueItems(snapshot.stagingQueue) : 0;
   const todayHidden = snapshot?.todayStats.hiddenTweets ?? 0;
   const todayCost = snapshot?.todayStats.estimatedCostUsd ?? 0;
   const savedCalls = snapshot
