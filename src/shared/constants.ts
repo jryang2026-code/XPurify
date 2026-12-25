@@ -430,6 +430,7 @@ export function createEmptyDailyUsage(date: string): DailyUsageStats {
     cacheHits: 0,
     localMuteHits: 0,
     hiddenTweets: 0,
+    aiBotsCaught: 0,
     stagedAuthors: 0,
     nativeBlocksExecuted: 0,
     nativeMutesExecuted: 0,

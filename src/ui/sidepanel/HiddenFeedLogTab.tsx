@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { FACT_CHECK_VERDICT_LABELS_ZH } from '@shared/constants';
+import { extractGroundingChips } from '@shared/grounding';
 import type {
   FactCheckResult,
   NormalizedTweet,
@@ -29,7 +30,6 @@ import {
 import {
   formatRelativeTime,
   formatUsd,
-  isSafeHttpUrl,
   openExternalUrl,
   scrollToTweetOrOpen,
 } from '@ui/shared/runtime';
@@ -143,45 +143,6 @@ export function matchesSearchQuery(tweet: TweetEvaluationResult, rawQuery: strin
   }
 
   return fields.some((field) => field.toLowerCase().includes(query));
-}
-
-interface GroundingChip {
-  label: string;
-  url: string;
-}
-
-function extractSafeGroundingChips(fc: FactCheckResult): GroundingChip[] {
-  const chips: GroundingChip[] = [];
-  const seenUrls = new Set<string>();
-
-  if (fc.searchEntryPointHtml && typeof DOMParser !== 'undefined') {
-    try {
-      const doc = new DOMParser().parseFromString(fc.searchEntryPointHtml, 'text/html');
-      const anchors = doc.querySelectorAll('a[href]');
-      for (const anchor of Array.from(anchors)) {
-        const href = anchor.getAttribute('href')?.trim() ?? '';
-        if (!href || !isSafeHttpUrl(href) || seenUrls.has(href)) continue;
-        seenUrls.add(href);
-        const label = anchor.textContent?.trim() || href;
-        chips.push({ label, url: href });
-      }
-    } catch {
-      // Ignore malformed HTML and fall back to searchQueries
-    }
-  }
-
-  if (chips.length === 0 && Array.isArray(fc.searchQueries)) {
-    for (const q of fc.searchQueries) {
-      const clean = q.trim();
-      if (!clean) continue;
-      const url = `https://www.google.com/search?q=${encodeURIComponent(clean)}`;
-      if (seenUrls.has(url)) continue;
-      seenUrls.add(url);
-      chips.push({ label: clean, url });
-    }
-  }
-
-  return chips.slice(0, 6);
 }
 
 function toNormalizedTweetPayload(ev: TweetEvaluationResult): NormalizedTweet {
@@ -644,7 +605,12 @@ export function HiddenFeedLogTab({
                 {fc ? (
                   (() => {
                     const isFcError = Boolean(fc.errorMessage);
-                    const groundingChips = isFcError ? [] : extractSafeGroundingChips(fc);
+                    const groundingChips = isFcError
+                      ? []
+                      : extractGroundingChips(fc, {
+                          maxChips: 6,
+                          fallbackLabelToUrl: true,
+                        });
                     return (
                       <div
                         data-testid={`fact-check-result-${ev.tweetId}`}

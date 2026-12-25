@@ -618,6 +618,63 @@ describe('background/scoring-engine', () => {
     expect(usage.estimatedCostUsd).toBe(0);
   });
 
+  it('persists uncapped daily aiBotsCaught counter whenever hidden tweets trigger ai_reply_bot', async () => {
+    const settings = mergeSettingsPatch(DEFAULT_SETTINGS, {
+      api: { geminiApiKey: 'test-gemini-paid-key', apiTier: 'paid' },
+    });
+
+    const parent = {
+      tweetId: 'parent_bot_count',
+      authorHandle: 'op_builder',
+      authorDisplayName: 'OP Builder',
+      text: 'Released our open-source compiler today.',
+    };
+
+    const replyBot1 = makeTweet('rep_bot_1', {
+      context: 'replies',
+      isReply: true,
+      parentTweet: parent,
+      text: 'This is not just a tool, it is a paradigm shift!',
+      author: { ...makeTweet('rep_bot_1').author, handle: 'BotOne', handleLower: 'botone' },
+    });
+    const replyBot2 = makeTweet('rep_bot_2', {
+      context: 'replies',
+      isReply: true,
+      parentTweet: parent,
+      text: 'Spot on! Game changer for the whole industry!',
+      author: { ...makeTweet('rep_bot_2').author, handle: 'BotTwo', handleLower: 'bottwo' },
+    });
+    const hypeTweet = makeTweet('hype_non_bot', {
+      context: 'for_you',
+      isReply: false,
+      text: 'RIP Python! I replaced all servers with 2 lines of HTML.',
+      author: { ...makeTweet('hype_non_bot').author, handle: 'HypeGuy', handleLower: 'hypeguy' },
+    });
+
+    await evaluateTweetsPipeline([replyBot1, replyBot2, hypeTweet], settings, {
+      decisionCaller: async (batch) => {
+        const answers: Record<string, { type: 'noul'; noul: number; confidence: number }> = {};
+        for (const [qKey, mapping] of Object.entries(batch.keyMap)) {
+          if (mapping.dimensionId === 'ai_reply_bot') {
+            answers[qKey] = { type: 'noul', noul: 0.94, confidence: 0.94 };
+          } else if (mapping.tweetId === 'hype_non_bot' && mapping.dimensionId === 'implausible_tech') {
+            answers[qKey] = { type: 'noul', noul: 0.92, confidence: 0.92 };
+          } else {
+            answers[qKey] = { type: 'noul', noul: 0.1, confidence: 0.9 };
+          }
+        }
+        return {
+          answers,
+          usage: { totalInputTokens: 300, textInputTokens: 300, imageInputTokens: 0, totalOutputTokens: 0 },
+        };
+      },
+    });
+
+    const stats = await getDailyUsage();
+    expect(stats.hiddenTweets).toBe(3);
+    expect(stats.aiBotsCaught).toBe(2);
+  });
+
   it('handles multiple flagged tweets from the same author in one batch with sequential semantics and 2 transactions', async () => {
     const settings = mergeSettingsPatch(DEFAULT_SETTINGS, {
       api: { geminiApiKey: 'test-gemini-paid-key', apiTier: 'paid' },

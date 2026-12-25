@@ -804,6 +804,7 @@ export async function evaluateTweetsPipeline(
   let cacheHits = 0;
   let localMuteHits = 0;
   let hiddenTweetsDelta = 0;
+  let aiBotsCaughtDelta = 0;
   const localMuteToCache: TweetEvaluationResult[] = [];
 
   for (const tweet of uniqueTweets) {
@@ -914,6 +915,12 @@ export async function evaluateTweetsPipeline(
 
           if (res.action === 'collapse' || res.action === 'stage_block') {
             hiddenTweetsDelta++;
+            const triggeredAiReplyBot =
+              res.primaryDimensionId === 'ai_reply_bot' ||
+              res.scores.some((s) => s.id === 'ai_reply_bot' && s.triggered);
+            if (triggeredAiReplyBot) {
+              aiBotsCaughtDelta++;
+            }
             const sourceTweet = tweetById.get(res.tweetId);
             const handleLower = res.authorHandleLower;
 
@@ -965,6 +972,7 @@ export async function evaluateTweetsPipeline(
       cacheHits,
       localMuteHits,
       hiddenTweets: hiddenTweetsDelta,
+      aiBotsCaught: aiBotsCaughtDelta,
       estimatedCostUsd,
     },
     nowMs,

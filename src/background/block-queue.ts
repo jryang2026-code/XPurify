@@ -124,7 +124,7 @@ export async function refreshActionBadge(nowMs = Date.now()): Promise<void> {
       return;
     }
 
-    const count = await countStagingQueueByStatus(['pending', 'in_progress']);
+    const count = await countStagingQueueByStatus(['pending', 'failed']);
     if (count > 0) {
       await chrome.action.setBadgeText({ text: count > 99 ? '99+' : String(count) });
       if (chrome.action.setBadgeBackgroundColor) {
