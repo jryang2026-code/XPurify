@@ -532,6 +532,7 @@ export interface DailyUsageStats {
   cacheHits: number;
   localMuteHits: number;
   hiddenTweets: number;
+  aiBotsCaught?: number;
   stagedAuthors: number;
   nativeBlocksExecuted: number;
   nativeMutesExecuted: number;

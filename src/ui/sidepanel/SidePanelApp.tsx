@@ -8,7 +8,7 @@ import {
   ShieldAlert,
   Users,
 } from 'lucide-react';
-import { isCircuitBreakerActive } from '@shared/storage';
+import { countActionableQueueItems, isCircuitBreakerActive } from '@shared/storage';
 import {
   ApiKeyMissingBanner,
   BrandMark,
@@ -85,10 +85,7 @@ export function SidePanelApp() {
   const settings = snapshot?.settings;
   const hasApiKey = Boolean(settings?.api.geminiApiKey.trim());
   const breakerActive = snapshot ? isCircuitBreakerActive(snapshot.circuitBreaker) : false;
-  const pendingCount = snapshot
-    ? snapshot.stagingQueue.filter((it) => it.status === 'pending' || it.status === 'failed')
-        .length
-    : 0;
+  const pendingCount = snapshot ? countActionableQueueItems(snapshot.stagingQueue) : 0;
   const hiddenCount = snapshot?.recentHidden.length ?? 0;
 
   const handleResetBreaker = async () => {
@@ -306,7 +303,6 @@ export function SidePanelApp() {
               <StatsAndCostTab
                 todayStats={snapshot.todayStats}
                 recentStats={snapshot.recentStats}
-                recentHidden={snapshot.recentHidden}
               />
             ) : null}
           </>

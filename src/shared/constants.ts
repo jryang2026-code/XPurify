@@ -31,7 +31,7 @@ export const XP_ALARMS = {
 } as const;
 
 export const XP_DB_NAME = 'xpurify_db';
-export const XP_DB_VERSION = 1;
+export const XP_DB_VERSION = 2;
 
 export const XP_DB_STORES = {
   TWEET_DECISIONS: 'tweet_decisions',
@@ -429,6 +429,7 @@ export function createEmptyDailyUsage(date: string): DailyUsageStats {
     cacheHits: 0,
     localMuteHits: 0,
     hiddenTweets: 0,
+    aiBotsCaught: 0,
     stagedAuthors: 0,
     nativeBlocksExecuted: 0,
     nativeMutesExecuted: 0,

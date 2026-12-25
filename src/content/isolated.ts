@@ -48,7 +48,8 @@ const MAX_CONCURRENT_EVAL_BATCHES = 4;
 const ACTION_ERROR_TIMEOUT_MS = 5000;
 
 interface AuthorStateSnapshot {
-  settings: PublicExtensionSettings;
+  wasUnprotectedFollowing: boolean;
+  wasWhitelisted: boolean;
   wasStaged: boolean;
   decisionsByTweetId: Map<string, TweetEvaluationResult | undefined>;
 }
@@ -876,14 +877,8 @@ export class XPurifyContentController {
       }
     }
     return {
-      settings: {
-        ...this.settings,
-        filter: {
-          ...this.settings.filter,
-          unprotectedFollowingHandles: [...this.settings.filter.unprotectedFollowingHandles],
-          whitelistHandles: [...this.settings.filter.whitelistHandles],
-        },
-      },
+      wasUnprotectedFollowing: this.settings.filter.unprotectedFollowingHandles.includes(norm),
+      wasWhitelisted: this.settings.filter.whitelistHandles.includes(norm),
       wasStaged: this.stagedHandles.has(norm),
       decisionsByTweetId,
     };
@@ -895,7 +890,36 @@ export class XPurifyContentController {
     sourceTweetId?: string,
   ): void {
     const norm = normalizeHandle(handleLower);
-    this.settings = snapshot.settings;
+    if (norm) {
+      const currentUnprotected = this.settings.filter.unprotectedFollowingHandles;
+      const hasUnprotected = currentUnprotected.includes(norm);
+      let nextUnprotected = currentUnprotected;
+      if (snapshot.wasUnprotectedFollowing && !hasUnprotected) {
+        nextUnprotected = [...currentUnprotected, norm];
+      } else if (!snapshot.wasUnprotectedFollowing && hasUnprotected) {
+        nextUnprotected = currentUnprotected.filter((h) => h !== norm);
+      }
+
+      const currentWhitelist = this.settings.filter.whitelistHandles;
+      const hasWhitelist = currentWhitelist.includes(norm);
+      let nextWhitelist = currentWhitelist;
+      if (snapshot.wasWhitelisted && !hasWhitelist) {
+        nextWhitelist = [...currentWhitelist, norm];
+      } else if (!snapshot.wasWhitelisted && hasWhitelist) {
+        nextWhitelist = currentWhitelist.filter((h) => h !== norm);
+      }
+
+      if (nextUnprotected !== currentUnprotected || nextWhitelist !== currentWhitelist) {
+        this.settings = {
+          ...this.settings,
+          filter: {
+            ...this.settings.filter,
+            unprotectedFollowingHandles: nextUnprotected,
+            whitelistHandles: nextWhitelist,
+          },
+        };
+      }
+    }
 
     if (snapshot.wasStaged) {
       this.stagedHandles.add(norm);

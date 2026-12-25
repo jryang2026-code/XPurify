@@ -855,6 +855,209 @@ describe('XPurifyContentController (ISOLATED world)', () => {
     expect(sentMessages.filter((m) => m.type === 'EVALUATE_TWEETS').length).toBe(evalCountBefore);
   });
 
+  it('preserves concurrent unrelated settings updates when rolling back a failed following-override mutation', async () => {
+    window.history.replaceState({}, '', '/home');
+    document.body.innerHTML = `
+      <div role="tablist">
+        <a role="tab" aria-selected="true">For you</a>
+        <a role="tab" aria-selected="false">Following</a>
+      </div>
+      <div id="flagged-cell" data-testid="cellInnerDiv">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Spammer</span><span>@spammer</span></div>
+          <a href="/spammer/status/400101"><time datetime="2026-12-14T11:00:00Z">1h</time></a>
+          <div data-testid="tweetText">BREAKING! Unbelievable trick!</div>
+        </article>
+      </div>
+      <div id="followed-cell" data-testid="cellInnerDiv">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Noisy Follow</span><span>@noisyfollow</span></div>
+          <a href="/noisyfollow/status/400102"><time datetime="2026-12-14T11:00:00Z">1h</time></a>
+          <div data-testid="tweetText">Buy my AI course now!</div>
+        </article>
+      </div>
+      <div id="other-followed-cell" data-testid="cellInnerDiv">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Other Follow</span><span>@otherfollow</span></div>
+          <a href="/otherfollow/status/400103"><time datetime="2026-12-14T11:00:00Z">1h</time></a>
+          <div data-testid="tweetText">Another followed post.</div>
+        </article>
+      </div>
+    `;
+
+    let resolveToggle!: (resp: { ok: false; error: string }) => void;
+    const mockSend = vi.fn(async (msg: RuntimeMessage) => {
+      sentMessages.push(msg);
+      if (msg.type === 'GET_PUBLIC_SETTINGS') {
+        return { ok: true, settings: toPublicSettings(DEFAULT_SETTINGS) };
+      }
+      if (msg.type === 'EVALUATE_TWEETS') {
+        const results: Record<string, TweetEvaluationResult> = {};
+        for (const t of msg.tweets) {
+          results[t.tweetId] =
+            t.tweetId === '400101'
+              ? {
+                  tweetId: t.tweetId,
+                  authorHandle: t.author.handle,
+                  authorHandleLower: t.author.handleLower,
+                  authorDisplayName: t.author.displayName,
+                  tweetSnippet: t.text.slice(0, 100),
+                  context: t.context,
+                  action: 'collapse',
+                  source: 'gemini_decision',
+                  primaryReason: '博眼球 / 标题党',
+                  primaryDimensionId: 'clickbait_hype',
+                  primaryProbability: 0.91,
+                  scores: [],
+                  evaluatedAt: Date.now(),
+                }
+              : {
+                  tweetId: t.tweetId,
+                  authorHandle: t.author.handle,
+                  authorHandleLower: t.author.handleLower,
+                  authorDisplayName: t.author.displayName,
+                  tweetSnippet: t.text.slice(0, 100),
+                  context: t.context,
+                  action: 'keep',
+                  source: 'gemini_decision',
+                  scores: [],
+                  evaluatedAt: Date.now(),
+                };
+        }
+        return { ok: true, results, queuedIds: [] };
+      }
+      if (msg.type === 'TOGGLE_FOLLOWING_PROTECTION_OVERRIDE') {
+        return new Promise<{ ok: false; error: string }>((resolve) => {
+          resolveToggle = resolve;
+        });
+      }
+      return { ok: true };
+    });
+
+    (globalThis as unknown as { chrome: { runtime: { sendMessage: typeof mockSend } } }).chrome.runtime.sendMessage =
+      mockSend;
+
+    let capturedNonce = '';
+    const onWinMsg = (e: MessageEvent): void => {
+      const d = e.data as { channel?: string; type?: string; nonce?: string } | null;
+      if (d?.channel === XP_BRIDGE_CHANNEL && d.type === 'XP_BRIDGE_HELLO' && d.nonce) {
+        capturedNonce = d.nonce;
+      }
+    };
+    window.addEventListener('message', onWinMsg);
+
+    controller = new XPurifyContentController(document, window);
+    controller.start();
+    await new Promise((r) => setTimeout(r, 240));
+    window.removeEventListener('message', onWinMsg);
+
+    const makeFollowedGql = (tweetId: string, handle: string, text: string): NormalizedTweet => ({
+      tweetId,
+      context: 'for_you',
+      text,
+      author: {
+        userId: `uid_${handle.toLowerCase()}`,
+        handle,
+        handleLower: handle.toLowerCase(),
+        displayName: handle,
+        isBlueVerified: false,
+        viewerFollowing: true,
+        viewerFollowedBy: false,
+        viewerBlocking: false,
+        viewerMuting: false,
+      },
+      isReply: false,
+      isRetweet: false,
+      isQuote: false,
+      media: [],
+      expandedUrls: [],
+      hashtags: [],
+      source: 'graphql',
+      capturedAt: Date.now(),
+    });
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: {
+          channel: XP_BRIDGE_CHANNEL,
+          nonce: capturedNonce,
+          type: 'XP_GQL_TWEETS',
+          operationName: 'HomeTimeline',
+          context: 'for_you',
+          tweets: [
+            makeFollowedGql('400102', 'NoisyFollow', 'Buy my AI course now!'),
+            makeFollowedGql('400103', 'OtherFollow', 'Another followed post.'),
+          ],
+        },
+        source: window,
+        origin: window.location.origin,
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 30));
+
+    const flaggedCell = document.getElementById('flagged-cell')!;
+    const flaggedArticle = flaggedCell.querySelector<HTMLElement>('article[data-testid="tweet"]')!;
+    const followedCell = document.getElementById('followed-cell')!;
+    const otherFollowedCell = document.getElementById('other-followed-cell')!;
+
+    expect(flaggedArticle.classList.contains('xp-article-collapsed')).toBe(true);
+    expect(otherFollowedCell.querySelector('[data-xp-action="unprotect-following"]')).not.toBeNull();
+
+    // Start in-flight following-override mutation on @noisyfollow
+    followedCell.querySelector<HTMLButtonElement>('[data-xp-action="unprotect-following"]')!.click();
+
+    // Deliver an unrelated concurrent SETTINGS_UPDATED_PUSH while the override is in flight:
+    // switches displayMode to blur_tag, adds @otherfollow to unprotectedFollowingHandles,
+    // and adds @concurrent_friend to whitelistHandles.
+    const concurrentSettings = toPublicSettings({
+      ...DEFAULT_SETTINGS,
+      filter: {
+        ...DEFAULT_SETTINGS.filter,
+        displayMode: 'blur_tag',
+        unprotectedFollowingHandles: ['otherfollow', 'noisyfollow'],
+        whitelistHandles: ['concurrent_friend'],
+      },
+    });
+    for (const listener of runtimeListeners) {
+      listener(
+        { type: 'SETTINGS_UPDATED_PUSH', settings: concurrentSettings },
+        {} as chrome.runtime.MessageSender,
+        () => {},
+      );
+    }
+
+    expect(flaggedArticle.classList.contains('xp-article-blurred')).toBe(true);
+    expect(otherFollowedCell.querySelector('[data-xp-action="unprotect-following"]')).toBeNull();
+
+    // Now fail @noisyfollow's override -> rollback must ONLY restore @noisyfollow's membership
+    resolveToggle({ ok: false, error: 'override persist failed' });
+    await new Promise((r) => setTimeout(r, 40));
+
+    // Target @noisyfollow is rolled back (开启净化 restored + inline error visible)
+    const restoredUnprotectBtn = followedCell.querySelector<HTMLButtonElement>(
+      '[data-xp-action="unprotect-following"]',
+    );
+    expect(restoredUnprotectBtn).not.toBeNull();
+    expect(restoredUnprotectBtn?.disabled).toBe(false);
+    expect(followedCell.querySelector('[data-xp-role="action-error"]')?.textContent).toContain(
+      'override persist failed',
+    );
+
+    // Concurrent unrelated settings updates MUST still be preserved (NOT overwritten by stale snapshot)
+    expect(flaggedArticle.classList.contains('xp-article-blurred')).toBe(true);
+    expect(otherFollowedCell.querySelector('[data-xp-action="unprotect-following"]')).toBeNull();
+
+    // Trigger an unrelated re-render of flagged-cell via expand/collapse to verify internal
+    // controller.settings still has displayMode='blur_tag' and @otherfollow unprotected.
+    const expandBtn = flaggedCell.querySelector<HTMLButtonElement>('[data-xp-action="toggle-expand"]');
+    expect(expandBtn).not.toBeNull();
+    expandBtn!.click();
+    expect(flaggedArticle.classList.contains('xp-article-blurred')).toBe(false);
+    flaggedCell.querySelector<HTMLButtonElement>('[data-xp-action="toggle-expand"]')!.click();
+    expect(flaggedArticle.classList.contains('xp-article-blurred')).toBe(true);
+    expect(flaggedArticle.classList.contains('xp-article-collapsed')).toBe(false);
+  });
+
   it('dispatches 16 home tweets in parallel waves and renders faster batches before slow batches finish', async () => {
     window.history.replaceState({}, '', '/home');
     const cellsHtml = Array.from({ length: 16 }, (_, i) => {
