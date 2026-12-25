@@ -32,7 +32,7 @@ jobs:
 
     steps:
       - name: Checkout release tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
@@ -40,7 +40,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -76,24 +76,21 @@ jobs:
             echo "sha256_name=${sha256_name}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Fail fast if a published release already exists
+      - name: Fail fast if a release already exists
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.verify.outputs.tag }}
         run: |
           set -euo pipefail
-          if ! is_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' 2>/dev/null)"; then
-            echo "No existing published release found for ${RELEASE_TAG}."
-            exit 0
-          fi
-          if [ "$is_draft" = "false" ]; then
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             {
               echo "### Release ${RELEASE_TAG} already exists"
-              echo "Refusing to overwrite an existing published GitHub Release. Bump the version and push a new tag instead."
+              echo "Refusing to overwrite an existing GitHub Release (including drafts). Delete the draft or bump the version and push a new tag instead."
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "Error: Published release '${RELEASE_TAG}' already exists; refusing to overwrite." >&2
+            echo "Error: Release '${RELEASE_TAG}' already exists (published or draft); refusing to overwrite." >&2
             exit 1
           fi
+          echo "No existing release found for ${RELEASE_TAG}."
 
       - name: Install dependencies
         run: npm ci
@@ -120,7 +117,7 @@ jobs:
           ls -la release-assets
 
       - name: Upload release assets artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: xpurify-release-assets
           path: release-assets/*
@@ -144,7 +141,7 @@ jobs:
 
     steps:
       - name: Download release assets artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: xpurify-release-assets
           path: release-assets
@@ -172,12 +169,16 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            echo "Error: Release '${RELEASE_TAG}' already exists; refusing to overwrite." >&2
+            {
+              echo "### Release ${RELEASE_TAG} already exists"
+              echo "Refusing to overwrite an existing GitHub Release (including drafts). Delete the draft or bump the version and push a new tag instead."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Error: Release '${RELEASE_TAG}' already exists (published or draft); refusing to overwrite." >&2
             exit 1
           fi
 
       - name: Generate build provenance attestation
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release-assets/${{ needs.build.outputs.zip_name }}
 
