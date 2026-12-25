@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   extractGroundingChips,
   isSafeHttpUrl,
@@ -13,6 +13,10 @@ import {
 import { isSafeHttpUrl as runtimeIsSafeHttpUrl } from '@ui/shared/runtime';
 
 describe('shared/grounding', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('re-exports public API from @shared/index and keeps isSafeHttpUrl in @ui/shared/runtime', () => {
     expect(barrelSanitizeHttpUrl).toBe(sanitizeHttpUrl);
     expect(barrelIsSafeHttpUrl).toBe(isSafeHttpUrl);
