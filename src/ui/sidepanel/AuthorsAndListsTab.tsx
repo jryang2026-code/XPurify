@@ -311,7 +311,11 @@ export function AuthorsAndListsTab({
               }}
               onRemove={async (h) => {
                 const res = await onUntrust(h);
-                if (res.ok) onNotify('info', `已将 @${h} 移出白名单`);
+                if (res.ok) {
+                  onNotify('info', `已将 @${h} 移出白名单`);
+                } else {
+                  onNotify('error', res.error || `移出白名单 @${h} 失败`);
+                }
               }}
             />
           </SectionCard>
@@ -344,7 +348,11 @@ export function AuthorsAndListsTab({
               }}
               onRemove={async (h) => {
                 const res = await onLocalUnmute(h);
-                if (res.ok) onNotify('info', `已取消本地屏蔽 @${h}`);
+                if (res.ok) {
+                  onNotify('info', `已取消本地屏蔽 @${h}`);
+                } else {
+                  onNotify('error', res.error || `取消本地屏蔽 @${h} 失败`);
+                }
               }}
             />
           </SectionCard>

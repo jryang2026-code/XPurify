@@ -1,22 +1,31 @@
 import 'fake-indexeddb/auto';
+import { deleteDB, openDB } from 'idb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   GEMINI_API_CONFIG,
   INTENSITY_PRESET_CONFIGS,
   SETTINGS_SCHEMA_VERSION,
+  XP_DB_NAME,
+  XP_DB_STORES,
+  XP_DB_VERSION,
   XP_STORAGE_KEYS,
   addHandleToList,
   appendAuditEntry,
   buildIntensityPresetPatch,
   clearAllData,
+  countActionableQueueItems,
+  countStagingQueueByStatus,
   detectIntensityPreset,
   exportSettingsJson,
   getActionWindowCounts,
   getAuthorReputation,
+  getAuthorReputationsBatch,
   getBatchExecutionState,
   getCircuitBreakerState,
   getDailyUsage,
+  getDb,
+  getEvaluationPreReadBatch,
   getFactCheck,
   getRecentDailyUsage,
   getRecentEvaluations,
@@ -35,6 +44,7 @@ import {
   onSettingsChanged,
   pruneAuditLog,
   pruneExpiredDecisions,
+  putAuthorReputation,
   putFactCheck,
   putTweetDecision,
   putTweetDecisionsBatch,
@@ -1140,5 +1150,234 @@ describe('shared/db', () => {
     expect(week).toHaveLength(7);
     expect(week[6]?.date).toBe('2026-12-14');
     expect(week[6]?.stage1Calls).toBe(2);
+    expect(week[6]?.aiBotsCaught).toBe(0);
+  });
+
+  it('counts only pending and failed entries in countActionableQueueItems and defaults missing aiBotsCaught safely', async () => {
+    expect(
+      countActionableQueueItems([
+        { status: 'pending' },
+        { status: 'failed' },
+        { status: 'in_progress' },
+        { status: 'blocked' },
+        { status: 'muted' },
+        { status: 'local_muted' },
+        { status: 'dismissed' },
+        { status: 'pending' },
+      ]),
+    ).toBe(3);
+
+    // Increment aiBotsCaught on a fresh record and verify accumulation
+    await incrementDailyUsage({ hiddenTweets: 3, aiBotsCaught: 2 }, '2026-12-15');
+    await incrementDailyUsage({ hiddenTweets: 1, aiBotsCaught: 1 }, '2026-12-15');
+    const usage = await getDailyUsage('2026-12-15');
+    expect(usage.hiddenTweets).toBe(4);
+    expect(usage.aiBotsCaught).toBe(3);
+  });
+
+  it('upgrades v1 IndexedDB to v2, creates by_action_evaluatedAt, and returns deterministic hidden evaluations', async () => {
+    await resetDbConnectionForTests();
+    await deleteDB(XP_DB_NAME);
+
+    // Seed a v1 database without by_action_evaluatedAt
+    const v1Db = await openDB(XP_DB_NAME, 1, {
+      upgrade(db) {
+        const decisions = db.createObjectStore(XP_DB_STORES.TWEET_DECISIONS, {
+          keyPath: 'tweetId',
+        });
+        decisions.createIndex('by_evaluatedAt', 'evaluatedAt');
+        decisions.createIndex('by_author', 'authorHandleLower');
+
+        const fc = db.createObjectStore(XP_DB_STORES.FACT_CHECKS, { keyPath: 'tweetId' });
+        fc.createIndex('by_checkedAt', 'checkedAt');
+
+        const rep = db.createObjectStore(XP_DB_STORES.AUTHOR_REPUTATION, {
+          keyPath: 'handleLower',
+        });
+        rep.createIndex('by_flaggedCount', 'flaggedCount');
+        rep.createIndex('by_lastSeenAt', 'lastSeenAt');
+
+        const staging = db.createObjectStore(XP_DB_STORES.STAGING_QUEUE, {
+          keyPath: 'handleLower',
+        });
+        staging.createIndex('by_status', 'status');
+        staging.createIndex('by_addedAt', 'addedAt');
+
+        const audit = db.createObjectStore(XP_DB_STORES.ACTION_AUDIT_LOG, {
+          keyPath: 'id',
+          autoIncrement: true,
+        });
+        audit.createIndex('by_timestamp', 'timestamp');
+
+        db.createObjectStore(XP_DB_STORES.DAILY_USAGE, { keyPath: 'date' });
+      },
+    });
+
+    await v1Db.put(
+      XP_DB_STORES.TWEET_DECISIONS,
+      makeDecision('t_keep', { evaluatedAt: 5_000, action: 'keep', primaryReason: undefined }),
+    );
+    await v1Db.put(
+      XP_DB_STORES.TWEET_DECISIONS,
+      makeDecision('t_col_old', { evaluatedAt: 1_000, action: 'collapse' }),
+    );
+    await v1Db.put(
+      XP_DB_STORES.TWEET_DECISIONS,
+      makeDecision('t_tie_a', { evaluatedAt: 3_000, action: 'collapse' }),
+    );
+    await v1Db.put(
+      XP_DB_STORES.TWEET_DECISIONS,
+      makeDecision('t_tie_b', { evaluatedAt: 3_000, action: 'stage_block' }),
+    );
+    await v1Db.put(
+      XP_DB_STORES.TWEET_DECISIONS,
+      makeDecision('t_stage_new', { evaluatedAt: 4_000, action: 'stage_block' }),
+    );
+    v1Db.close();
+
+    // Reopen at v2 via getDb()
+    const v2Db = await getDb();
+    expect(v2Db.version).toBe(XP_DB_VERSION);
+    expect(v2Db.version).toBe(2);
+
+    const tx = v2Db.transaction(XP_DB_STORES.TWEET_DECISIONS, 'readonly');
+    expect(tx.store.indexNames.contains('by_action_evaluatedAt')).toBe(true);
+    await tx.done;
+
+    // Preserved all records including 'keep'
+    expect(await getTweetDecision('t_keep')).toBeDefined();
+
+    // Returns hidden items in descending evaluatedAt order with deterministic tweetId descending tie-breaking
+    const hiddenAll = await getRecentHiddenEvaluations(10);
+    expect(hiddenAll.map((r) => r.tweetId)).toEqual([
+      't_stage_new',
+      't_tie_b',
+      't_tie_a',
+      't_col_old',
+    ]);
+
+    const hiddenTop2 = await getRecentHiddenEvaluations(2);
+    expect(hiddenTop2.map((r) => r.tweetId)).toEqual(['t_stage_new', 't_tie_b']);
+
+    expect(await getRecentHiddenEvaluations(0)).toEqual([]);
+  });
+
+  it('uses by_status index for listStagingQueue and countStagingQueueByStatus with deduplication and updatedAt sort', async () => {
+    await upsertStagingQueueItem(
+      {
+        handle: 'pending_old',
+        displayName: 'Pending Old',
+        reason: 'Bot',
+        confidence: 0.9,
+        sourceTweetId: '1',
+        sourceTweetSnippet: 's1',
+        flaggedCount: 1,
+        status: 'pending',
+      },
+      1_000,
+    );
+    await upsertStagingQueueItem(
+      {
+        handle: 'in_progress_mid',
+        displayName: 'In Progress',
+        reason: 'Bot',
+        confidence: 0.9,
+        sourceTweetId: '2',
+        sourceTweetSnippet: 's2',
+        flaggedCount: 2,
+        status: 'in_progress',
+      },
+      2_000,
+    );
+    await upsertStagingQueueItem(
+      {
+        handle: 'pending_new',
+        displayName: 'Pending New',
+        reason: 'Bot',
+        confidence: 0.9,
+        sourceTweetId: '3',
+        sourceTweetSnippet: 's3',
+        flaggedCount: 3,
+        status: 'pending',
+      },
+      3_000,
+    );
+    await upsertStagingQueueItem(
+      {
+        handle: 'blocked_latest',
+        displayName: 'Blocked',
+        reason: 'Bot',
+        confidence: 0.9,
+        sourceTweetId: '4',
+        sourceTweetSnippet: 's4',
+        flaggedCount: 4,
+        status: 'blocked',
+      },
+      4_000,
+    );
+
+    const active = await listStagingQueue(['pending', 'in_progress', 'pending']);
+    expect(active.map((i) => i.handleLower)).toEqual([
+      'pending_new',
+      'in_progress_mid',
+      'pending_old',
+    ]);
+
+    expect(await countStagingQueueByStatus(['pending', 'in_progress'])).toBe(active.length);
+    expect(await countStagingQueueByStatus(['pending', 'pending'])).toBe(2);
+    expect(await countStagingQueueByStatus(['dismissed'])).toBe(0);
+    expect(await countStagingQueueByStatus([])).toBe(0);
+
+    const all = await listStagingQueue();
+    expect(all.map((i) => i.handleLower)).toEqual([
+      'blocked_latest',
+      'pending_new',
+      'in_progress_mid',
+      'pending_old',
+    ]);
+  });
+
+  it('prunes audit log accurately for maxEntries = 2, duplicate timestamps, and maxEntries = 0', async () => {
+    await appendAuditEntry({ timestamp: 1_000, action: 'stage_enqueue', handle: 'a1', method: 'system', success: true });
+    await appendAuditEntry({ timestamp: 2_000, action: 'stage_enqueue', handle: 'a2', method: 'system', success: true });
+    await appendAuditEntry({ timestamp: 2_000, action: 'stage_enqueue', handle: 'a3', method: 'system', success: true });
+    await appendAuditEntry({ timestamp: 3_000, action: 'stage_enqueue', handle: 'a4', method: 'system', success: true });
+
+    expect(await pruneAuditLog(10)).toBe(0);
+    expect(await pruneAuditLog(2)).toBe(2);
+    const remaining = await listRecentAuditEntries(10);
+    expect(remaining).toHaveLength(2);
+    expect(remaining[0]?.handle).toBe('a4');
+    expect(remaining[1]?.timestamp).toBe(2_000);
+
+    // pruneAuditLog(0) deletes all remaining entries without throwing on cursor.advance(0)
+    expect(await pruneAuditLog(0)).toBe(2);
+    expect(await listRecentAuditEntries(10)).toEqual([]);
+    expect(await pruneAuditLog(0)).toBe(0);
+  });
+
+  it('batch-reads author reputations and pre-read decisions/reputations in one transaction', async () => {
+    await putTweetDecision(makeDecision('pre_1', { evaluatedAt: 1_000, action: 'keep' }));
+    await putAuthorReputation({
+      handleLower: 'rep_user',
+      handle: 'Rep_User',
+      displayName: 'Rep User',
+      flaggedCount: 2,
+      aiBotFlags: 1,
+      hypeFlags: 1,
+      trustedCount: 0,
+      autoLocalMuted: false,
+      firstSeenAt: 1_000,
+      lastSeenAt: 2_000,
+      sampleReasons: ['标题党'],
+    });
+
+    const reps = await getAuthorReputationsBatch(['@Rep_User', 'rep_user', 'missing_user']);
+    expect(Object.keys(reps)).toEqual(['rep_user']);
+    expect(reps.rep_user?.flaggedCount).toBe(2);
+
+    const preRead = await getEvaluationPreReadBatch(['pre_1', 'missing_tweet'], ['@Rep_User']);
+    expect(Object.keys(preRead.decisions)).toEqual(['pre_1']);
+    expect(Object.keys(preRead.reputations)).toEqual(['rep_user']);
   });
 });

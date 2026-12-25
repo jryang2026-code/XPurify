@@ -1,3 +1,4 @@
+import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeSettingsPatch } from '@shared/storage';
 import { OptionsApp } from '@ui/options/OptionsApp';
@@ -370,6 +371,81 @@ describe('OptionsApp (v0.4 Calm Focus 3-Tab Studio)', () => {
     ).toContain('自定义阈值');
   });
 
+  it('renders ToastBanner in a fixed pointer-events-safe viewport overlay and keeps error toasts visible for 6000ms', async () => {
+    let settings = createMockSettings();
+    let failUpdates = true;
+    installChromeMock((msg) => {
+      if (msg.type === 'GET_SETTINGS') {
+        return { ok: true, settings };
+      }
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot: createMockSnapshot({ settings }) };
+      }
+      if (msg.type === 'UPDATE_SETTINGS') {
+        if (failUpdates) {
+          return { ok: false, error: '保存配置失败：磁盘已满' };
+        }
+        settings = mergeSettingsPatch(settings, msg.patch);
+        return { ok: true, settings };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<OptionsApp />);
+    const { container } = harness;
+
+    vi.useFakeTimers();
+    try {
+      // Trigger an error toast via failed intensity update
+      const strictBtn = container.querySelector<HTMLButtonElement>(
+        '[data-testid="btn-intensity-strict"]',
+      );
+      await act(async () => {
+        strictBtn?.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const overlay = container.querySelector('[data-testid="toast-overlay"]');
+      const banner = container.querySelector('[data-testid="toast-banner"]');
+      expect(overlay?.className).toContain('fixed');
+      expect(overlay?.className).toContain('pointer-events-none');
+      expect(banner?.className).toContain('pointer-events-auto');
+      expect(banner?.getAttribute('data-tone')).toBe('error');
+      expect(banner?.textContent).toContain('保存配置失败：磁盘已满');
+
+      // Error toast stays visible past 3600ms and clears at 6000ms
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000);
+      });
+      expect(container.querySelector('[data-testid="toast-banner"]')).not.toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2100);
+      });
+      expect(container.querySelector('[data-testid="toast-banner"]')).toBeNull();
+
+      // Success toast clears at 3600ms
+      failUpdates = false;
+      const gentleBtn = container.querySelector<HTMLButtonElement>(
+        '[data-testid="btn-intensity-gentle"]',
+      );
+      await act(async () => {
+        gentleBtn?.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('[data-testid="toast-banner"]')?.getAttribute('data-tone')).toBe(
+        'success',
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3700);
+      });
+      expect(container.querySelector('[data-testid="toast-banner"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('supports one-click Export JSON (redacting key by default) and Import JSON via paste and file upload with clear feedback', async () => {
     const { exportSettingsJson, importSettingsJson } = await import('@shared/storage');
     let settings = createMockSettings({
@@ -505,7 +581,6 @@ describe('OptionsApp (v0.4 Calm Focus 3-Tab Studio)', () => {
         configurable: true,
         value: [mockFile],
       });
-      const { act } = await import('react');
       await act(async () => {
         fileInput.dispatchEvent(new Event('change', { bubbles: true }));
         await Promise.resolve();
