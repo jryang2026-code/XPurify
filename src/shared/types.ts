@@ -232,6 +232,8 @@ export interface FilterSettings {
   unprotectedFollowingHandles: string[];
   /** Lowercase handles locally muted ($0 API cost immediate collapse) */
   localMuteHandles: string[];
+  /** Local muted keywords/phrases or /regex/ patterns ($0 API cost immediate collapse) */
+  mutedKeywords: string[];
 }
 
 export interface SafetyConfig {

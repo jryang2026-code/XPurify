@@ -47,6 +47,7 @@ describe('Centralized high-contrast focus styles', () => {
     const files = [
       'src/ui/options/ApiModelSection.tsx',
       'src/ui/options/CustomRulesSection.tsx',
+      'src/ui/options/MutedKeywordsSection.tsx',
       'src/ui/options/ScopeDisplaySection.tsx',
       'src/ui/options/DataMaintenanceSection.tsx',
       'src/ui/sidepanel/AuthorsAndListsTab.tsx',

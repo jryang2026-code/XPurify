@@ -446,6 +446,98 @@ describe('OptionsApp (v0.4 Calm Focus 3-Tab Studio)', () => {
     }
   });
 
+  it('keeps Tab 1 calm and supports $0 local mutedKeywords & /regex/ CRUD inside Tab 3 collapsed drawer with Chinese copy', async () => {
+    let settings = createMockSettings();
+    const ctrl = installChromeMock((msg) => {
+      if (msg.type === 'GET_SETTINGS') {
+        return { ok: true, settings };
+      }
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot: createMockSnapshot({ settings }) };
+      }
+      if (msg.type === 'UPDATE_SETTINGS') {
+        settings = mergeSettingsPatch(settings, msg.patch);
+        return { ok: true, settings };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<OptionsApp />);
+    const { container } = harness;
+
+    // Tab 1 (净化策略) remains uncluttered — MutedKeywordsSection is NOT mounted there
+    expect(container.querySelector('[data-testid="options-section-muted-keywords"]')).toBeNull();
+    expect(container.querySelector('[data-testid="drawer-muted-keywords"]')).toBeNull();
+
+    // Switch to Tab 3 (名单与数据) where muted keywords live in a collapsed drawer
+    await clickEl(container.querySelector('[data-testid="options-nav-lists_data"]'));
+    const drawer = container.querySelector(
+      '[data-testid="drawer-muted-keywords"]',
+    ) as HTMLDetailsElement;
+    expect(drawer).not.toBeNull();
+    expect(drawer.open).toBe(false);
+    expect(drawer.textContent).not.toContain('添加 / Add');
+    expect(drawer.textContent).not.toContain('$0 Local Filter');
+
+    drawer.open = true;
+    expect(container.querySelector('[data-testid="options-section-muted-keywords"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="muted-keywords-empty"]')).not.toBeNull();
+
+    const input = container.querySelector('[data-testid="input-muted-keyword"]') as HTMLInputElement;
+    const addBtn = container.querySelector(
+      '[data-testid="btn-add-muted-keyword"]',
+    ) as HTMLButtonElement;
+    expect(input.className).toContain('xp-field');
+    expect(addBtn.textContent?.trim()).toBe('添加');
+
+    // 1. Invalid regex shows inline Chinese validation error without dispatching UPDATE_SETTINGS
+    await setInputValue(input, '/[invalid_regex/i');
+    await clickEl(addBtn);
+    const errorBox = container.querySelector('[data-testid="muted-keyword-error"]');
+    expect(errorBox).not.toBeNull();
+    expect(errorBox?.textContent).toContain('正则表达式语法无效');
+    expect(ctrl.sentMessages.some((m) => m.type === 'UPDATE_SETTINGS')).toBe(false);
+
+    // 2. Unsafe ReDoS regex is blocked inline before persisting
+    await setInputValue(input, '/(a|aa)+/');
+    await clickEl(addBtn);
+    expect(container.querySelector('[data-testid="muted-keyword-error"]')?.textContent).toContain(
+      '回溯风险',
+    );
+    expect(ctrl.sentMessages.some((m) => m.type === 'UPDATE_SETTINGS')).toBe(false);
+
+    // 3. Add plain keyword
+    await setInputValue(input, '#giveaway');
+    await clickEl(addBtn);
+    expect(container.querySelector('[data-testid="muted-keyword-error"]')).toBeNull();
+    expect(settings.filter.mutedKeywords).toEqual(['#giveaway']);
+
+    // 4. Duplicate (case-insensitive) shows inline validation error
+    await setInputValue(input, '#GIVEAWAY');
+    await clickEl(addBtn);
+    expect(container.querySelector('[data-testid="muted-keyword-error"]')?.textContent).toContain(
+      '已存在',
+    );
+    expect(settings.filter.mutedKeywords).toEqual(['#giveaway']);
+
+    // 5. Add valid /regex/i pattern
+    await setInputValue(input, '/\\b(airdrop|presale)\\b/i');
+    await clickEl(addBtn);
+    expect(settings.filter.mutedKeywords).toEqual(['#giveaway', '/\\b(airdrop|presale)\\b/i']);
+    expect(container.querySelectorAll('[data-testid="muted-keyword-chip"]')).toHaveLength(2);
+    expect(container.querySelector('[data-testid="badge-muted-keywords-count"]')?.textContent).toBe(
+      '2',
+    );
+    expect(
+      container.querySelector('[data-testid="badge-muted-keywords-summary"]')?.textContent,
+    ).toContain('已配置 2 条规则');
+
+    // 6. Remove keyword
+    await clickEl(container.querySelector('[data-testid="btn-remove-muted-keyword-#giveaway"]'));
+    expect(settings.filter.mutedKeywords).toEqual(['/\\b(airdrop|presale)\\b/i']);
+    expect(container.querySelectorAll('[data-testid="muted-keyword-chip"]')).toHaveLength(1);
+  });
+
   it('supports one-click Export JSON (redacting key by default) and Import JSON via paste and file upload with clear feedback', async () => {
     const { exportSettingsJson, importSettingsJson } = await import('@shared/storage');
     let settings = createMockSettings({

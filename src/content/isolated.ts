@@ -272,6 +272,9 @@ export class XPurifyContentController {
   private applySettingsUpdate(nextSettings: PublicExtensionSettings): void {
     const prevEnabled = this.settings.enabled;
     const prevHasApiKey = this.settings.api.hasApiKey;
+    const prevMutedKeywordsKey = (this.settings.filter.mutedKeywords ?? []).join('\0');
+    const nextMutedKeywordsKey = (nextSettings.filter.mutedKeywords ?? []).join('\0');
+    const mutedKeywordsChanged = prevMutedKeywordsKey !== nextMutedKeywordsKey;
     this.settings = nextSettings;
 
     const currentCtx = this.tracker?.getContext() ?? 'unknown';
@@ -287,11 +290,20 @@ export class XPurifyContentController {
     const becameEnabled = !prevEnabled && nextSettings.enabled;
     const keyBecameReady = !prevHasApiKey && nextSettings.api.hasApiKey;
 
-    // Re-render all currently mounted cells (e.g. displayMode changed, re-enabled, or API key added)
+    if (mutedKeywordsChanged) {
+      this.decisions.clear();
+    }
+
+    // Re-render all currently mounted cells (e.g. displayMode changed, re-enabled, or API key/keywords updated)
     const mounted = this.tracker?.getMountedCells() ?? [];
     for (const entry of mounted) {
       this.renderMountedEntry(entry);
-      if (becameEnabled || keyBecameReady || !this.decisions.has(entry.tweetId)) {
+      if (
+        becameEnabled ||
+        keyBecameReady ||
+        mutedKeywordsChanged ||
+        !this.decisions.has(entry.tweetId)
+      ) {
         if (entry.isVisible) {
           this.enqueueForEvaluation(entry);
         }
