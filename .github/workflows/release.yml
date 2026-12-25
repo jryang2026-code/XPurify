@@ -79,10 +79,11 @@ jobs:
       - name: Fail fast if a release already exists
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.verify.outputs.tag }}
         run: |
           set -euo pipefail
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+          if gh release view "$RELEASE_TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             {
               echo "### Release ${RELEASE_TAG} already exists"
               echo "Refusing to overwrite an existing GitHub Release (including drafts). Delete the draft or bump the version and push a new tag instead."
@@ -134,6 +135,7 @@ jobs:
       attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ needs.build.outputs.tag }}
       RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
       ZIP_NAME: ${{ needs.build.outputs.zip_name }}
@@ -168,7 +170,7 @@ jobs:
       - name: Refuse to overwrite an existing release
         run: |
           set -euo pipefail
-          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             {
               echo "### Release ${RELEASE_TAG} already exists"
               echo "Refusing to overwrite an existing GitHub Release (including drafts). Delete the draft or bump the version and push a new tag instead."
@@ -186,6 +188,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "${RELEASE_TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
             --verify-tag \
             --title "XPurify ${RELEASE_TAG}" \
             --generate-notes \
