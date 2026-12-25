@@ -31,7 +31,7 @@ export const XP_ALARMS = {
 } as const;
 
 export const XP_DB_NAME = 'xpurify_db';
-export const XP_DB_VERSION = 1;
+export const XP_DB_VERSION = 2;
 
 export const XP_DB_STORES = {
   TWEET_DECISIONS: 'tweet_decisions',
