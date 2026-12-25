@@ -14,8 +14,10 @@ import {
   getDailyUsage,
   getStagingQueueItem,
   getTweetDecision,
+  listRecentAuditEntries,
   mergeSettingsPatch,
   resetDbConnectionForTests,
+  upsertStagingQueueItem,
 } from '@shared/index';
 import type { DecisionAnswer, NormalizedTweet } from '@shared/types';
 
@@ -499,6 +501,190 @@ describe('background/scoring-engine', () => {
         nowMs: Date.now(),
       }),
     ).toBeNull();
+  });
+
+  it('persists uncapped daily aiBotsCaught counter whenever hidden tweets trigger ai_reply_bot', async () => {
+    const settings = mergeSettingsPatch(DEFAULT_SETTINGS, {
+      api: { geminiApiKey: 'test-gemini-paid-key', apiTier: 'paid' },
+    });
+
+    const parent = {
+      tweetId: 'parent_bot_count',
+      authorHandle: 'op_builder',
+      authorDisplayName: 'OP Builder',
+      text: 'Released our open-source compiler today.',
+    };
+
+    const replyBot1 = makeTweet('rep_bot_1', {
+      context: 'replies',
+      isReply: true,
+      parentTweet: parent,
+      text: 'This is not just a tool, it is a paradigm shift!',
+      author: { ...makeTweet('rep_bot_1').author, handle: 'BotOne', handleLower: 'botone' },
+    });
+    const replyBot2 = makeTweet('rep_bot_2', {
+      context: 'replies',
+      isReply: true,
+      parentTweet: parent,
+      text: 'Spot on! Game changer for the whole industry!',
+      author: { ...makeTweet('rep_bot_2').author, handle: 'BotTwo', handleLower: 'bottwo' },
+    });
+    const hypeTweet = makeTweet('hype_non_bot', {
+      context: 'for_you',
+      isReply: false,
+      text: 'RIP Python! I replaced all servers with 2 lines of HTML.',
+      author: { ...makeTweet('hype_non_bot').author, handle: 'HypeGuy', handleLower: 'hypeguy' },
+    });
+
+    await evaluateTweetsPipeline([replyBot1, replyBot2, hypeTweet], settings, {
+      decisionCaller: async (batch) => {
+        const answers: Record<string, { type: 'noul'; noul: number; confidence: number }> = {};
+        for (const [qKey, mapping] of Object.entries(batch.keyMap)) {
+          if (mapping.dimensionId === 'ai_reply_bot') {
+            answers[qKey] = { type: 'noul', noul: 0.94, confidence: 0.94 };
+          } else if (mapping.tweetId === 'hype_non_bot' && mapping.dimensionId === 'implausible_tech') {
+            answers[qKey] = { type: 'noul', noul: 0.92, confidence: 0.92 };
+          } else {
+            answers[qKey] = { type: 'noul', noul: 0.1, confidence: 0.9 };
+          }
+        }
+        return {
+          answers,
+          usage: { totalInputTokens: 300, textInputTokens: 300, imageInputTokens: 0, totalOutputTokens: 0 },
+        };
+      },
+    });
+
+    const stats = await getDailyUsage();
+    expect(stats.hiddenTweets).toBe(3);
+    expect(stats.aiBotsCaught).toBe(2);
+  });
+
+  it('handles multiple flagged tweets from the same author in one batch with sequential semantics and 2 transactions', async () => {
+    const settings = mergeSettingsPatch(DEFAULT_SETTINGS, {
+      api: { geminiApiKey: 'test-gemini-paid-key', apiTier: 'paid' },
+      filter: {
+        escalation: {
+          enabled: true,
+          repeatOffenderThreshold: 3,
+          autoLocalMute: true,
+          autoStageForBlock: true,
+        },
+      },
+    });
+
+    // Seed a terminal 'blocked' staging item for another author to verify terminal status preservation
+    await upsertStagingQueueItem(
+      {
+        handle: 'AlreadyBlocked',
+        displayName: 'Already Blocked',
+        reason: 'AI 自动回复 Bot',
+        confidence: 0.9,
+        sourceTweetId: 'prev_1',
+        sourceTweetSnippet: 'old spam',
+        flaggedCount: 3,
+        status: 'blocked',
+      },
+      1_000,
+    );
+
+    const makeBatchTweet = (id: string, handle: string) =>
+      makeTweet(id, {
+        text: `BREAKING hype tweet ${id}`,
+        author: {
+          ...makeTweet(id).author,
+          handle,
+          handleLower: handle.toLowerCase(),
+          displayName: handle,
+        },
+      });
+
+    const batchTweets = [
+      makeBatchTweet('b1', 'BatchRepeatBot'),
+      makeBatchTweet('b2', 'BatchRepeatBot'),
+      makeBatchTweet('b3', 'BatchRepeatBot'),
+      {
+        ...makeBatchTweet('b4', 'AlreadyBlocked'),
+        context: 'replies' as const,
+        isReply: true,
+      },
+      makeBatchTweet('b5', 'CleanUser1'),
+      makeBatchTweet('b6', 'CleanUser2'),
+      makeBatchTweet('b7', 'CleanUser3'),
+      makeBatchTweet('b8', 'CleanUser4'),
+    ];
+
+    const caller = vi.fn(async (batch: BuiltDecisionBatch) => {
+      const answers: Record<string, DecisionAnswer> = {};
+      for (const [qKey, mapping] of Object.entries(batch.keyMap)) {
+        const isRepeat = mapping.tweetId === 'b1' || mapping.tweetId === 'b2' || mapping.tweetId === 'b3';
+        const isBlockedBot = mapping.tweetId === 'b4';
+        const hitHype = isRepeat && mapping.dimensionId === 'clickbait_hype';
+        const hitStageBot = isBlockedBot && mapping.dimensionId === 'ai_reply_bot';
+        answers[qKey] = {
+          type: 'noul',
+          noul: hitStageBot ? 0.95 : hitHype ? 0.91 : 0.05,
+          confidence: 0.95,
+        };
+      }
+      return {
+        answers,
+        usage: {
+          totalInputTokens: 100,
+          textInputTokens: 100,
+          imageInputTokens: 0,
+          totalOutputTokens: 0,
+        },
+      };
+    });
+
+    // Instrument IndexedDB transactions to confirm <= 2 transactions for the entire pipeline
+    let txCount = 0;
+    const origProtoTx = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
+      txCount++;
+      return origProtoTx.apply(this, args);
+    };
+
+    let summary;
+    try {
+      summary = await evaluateTweetsPipeline(batchTweets, settings, {
+        decisionCaller: caller,
+        nowMs: 5_000,
+      });
+    } finally {
+      IDBDatabase.prototype.transaction = origProtoTx;
+    }
+
+    expect(txCount).toBe(2);
+
+    // Repeat author crossed threshold 3 on the 3rd tweet in the same batch
+    expect(summary.escalatedHandles).toEqual(['batchrepeatbot']);
+    expect(summary.newlyStagedHandles).toEqual(['batchrepeatbot', 'alreadyblocked']);
+    expect(summary.results.b1?.escalatedAuthor).toBeUndefined();
+    expect(summary.results.b2?.escalatedAuthor).toBeUndefined();
+    expect(summary.results.b3?.escalatedAuthor).toBe(true);
+    expect((await getTweetDecision('b3'))?.escalatedAuthor).toBe(true);
+
+    const rep = await getAuthorReputation('batchrepeatbot');
+    expect(rep?.flaggedCount).toBe(3);
+    expect(rep?.autoLocalMuted).toBe(true);
+
+    const stagedRepeat = await getStagingQueueItem('batchrepeatbot');
+    expect(stagedRepeat?.status).toBe('pending');
+    expect(stagedRepeat?.flaggedCount).toBe(3);
+
+    // Terminal 'blocked' status preserved when re-flagged in the same batch
+    const stagedBlocked = await getStagingQueueItem('alreadyblocked');
+    expect(stagedBlocked?.status).toBe('blocked');
+
+    // Audit entries recorded in exact sequential order: local_mute (b3) -> stage_enqueue (b3) -> stage_enqueue (b4)
+    const auditEntries = (await listRecentAuditEntries(10)).reverse();
+    expect(auditEntries.map((e) => [e.action, e.handleLower, e.tweetId])).toEqual([
+      ['local_mute', 'batchrepeatbot', 'b3'],
+      ['stage_enqueue', 'batchrepeatbot', 'b3'],
+      ['stage_enqueue', 'alreadyblocked', 'b4'],
+    ]);
   });
 
   it('enforces shared concurrency limits (6 paid, 4 free) across concurrent evaluateTweetsPipeline calls without deadlocking safety bisect', async () => {
