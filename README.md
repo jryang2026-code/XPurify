@@ -50,7 +50,7 @@
 
 ## 3 步上手
 
-1. 前往 [**Releases**](https://github.com/jryang2026-code/XPurify/releases/latest) 下载 `XPurify-v0.4.2-chrome.zip` 并解压。
+1. 前往 [**Releases**](https://github.com/jryang2026-code/XPurify/releases/latest) 下载 `XPurify-v0.5.0-chrome.zip` 并解压。
 2. Chrome 打开 `chrome://extensions/` → 打开右上角 **开发者模式** → 点 **加载已解压的扩展程序**，选中刚解压出来的文件夹。
 3. 点扩展图标 → **打开完整设置** → 填入你的 [Google AI Studio](https://aistudio.google.com/api-keys) API Key 点「测试连接」，刷新 `x.com` 即可生效。
 
