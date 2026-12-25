@@ -1,6 +1,6 @@
 {
   "name": "xpurify",
-  "version": "0.1.0",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "description": "XPurify (X 信息流智能净化器) — Chrome MV3 extension powered by Gemini Decisions API",
@@ -9,6 +9,7 @@
     "build": "node scripts/build-extension.mjs",
     "build:debug": "node scripts/build-extension.mjs --debug",
     "icons": "node scripts/generate-icons.mjs",
+    "check:version": "node scripts/check-version-parity.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

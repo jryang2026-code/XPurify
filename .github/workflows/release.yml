@@ -1,0 +1,193 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and publish (e.g. v0.4.2)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Verify, Test & Package Chrome Extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.verify.outputs.tag }}
+      version: ${{ steps.verify.outputs.version }}
+      commit: ${{ steps.verify.outputs.commit }}
+      zip_name: ${{ steps.verify.outputs.zip_name }}
+      sha256_name: ${{ steps.verify.outputs.sha256_name }}
+
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify tag and version parity
+        id: verify
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          node scripts/check-version-parity.mjs "$RELEASE_TAG"
+
+          tag_commit="$(git rev-parse -q --verify "refs/tags/${RELEASE_TAG}^{commit}" || true)"
+          head_commit="$(git rev-parse HEAD)"
+          if [ -z "$tag_commit" ]; then
+            echo "Error: Git tag '${RELEASE_TAG}' does not exist in this repository." >&2
+            exit 1
+          fi
+          if [ "$tag_commit" != "$head_commit" ]; then
+            echo "Error: Git tag '${RELEASE_TAG}' points to ${tag_commit}, expected ${head_commit}." >&2
+            exit 1
+          fi
+
+          version="${RELEASE_TAG#v}"
+          zip_name="XPurify-${RELEASE_TAG}-chrome.zip"
+          sha256_name="${zip_name}.sha256"
+
+          {
+            echo "tag=${RELEASE_TAG}"
+            echo "version=${version}"
+            echo "commit=${head_commit}"
+            echo "zip_name=${zip_name}"
+            echo "sha256_name=${sha256_name}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Fail fast if a release already exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            {
+              echo "### Release ${RELEASE_TAG} already exists"
+              echo "Refusing to overwrite an existing GitHub Release (including drafts). Delete the draft or bump the version and push a new tag instead."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Error: Release '${RELEASE_TAG}' already exists (published or draft); refusing to overwrite." >&2
+            exit 1
+          fi
+          echo "No existing release found for ${RELEASE_TAG}."
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build MV3 extension
+        run: npm run build
+
+      - name: Package Chrome extension zip and SHA-256 checksum
+        env:
+          ZIP_NAME: ${{ steps.verify.outputs.zip_name }}
+          SHA256_NAME: ${{ steps.verify.outputs.sha256_name }}
+        run: |
+          set -euo pipefail
+          rm -rf release-assets
+          mkdir -p release-assets
+          (cd dist && zip -r -X "../release-assets/${ZIP_NAME}" .)
+          (cd release-assets && sha256sum "${ZIP_NAME}" > "${SHA256_NAME}" && sha256sum -c "${SHA256_NAME}")
+          ls -la release-assets
+
+      - name: Upload release assets artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: xpurify-release-assets
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish:
+    name: Attest Provenance & Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
+      ZIP_NAME: ${{ needs.build.outputs.zip_name }}
+      SHA256_NAME: ${{ needs.build.outputs.sha256_name }}
+
+    steps:
+      - name: Download release assets artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: xpurify-release-assets
+          path: release-assets
+
+      - name: Verify archive checksum
+        run: |
+          set -euo pipefail
+          (cd release-assets && sha256sum -c "${SHA256_NAME}")
+
+      - name: Verify remote tag still points to built commit
+        run: |
+          set -euo pipefail
+          ref_info="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" --jq '.object.type + " " + .object.sha')"
+          obj_type="${ref_info%% *}"
+          obj_sha="${ref_info##* }"
+          if [ "$obj_type" = "tag" ]; then
+            obj_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${obj_sha}" --jq '.object.sha')"
+          fi
+          if [ "$obj_sha" != "${RELEASE_COMMIT}" ]; then
+            echo "Error: Remote tag '${RELEASE_TAG}' points to ${obj_sha}, expected ${RELEASE_COMMIT}." >&2
+            exit 1
+          fi
+
+      - name: Refuse to overwrite an existing release
+        run: |
+          set -euo pipefail
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            {
+              echo "### Release ${RELEASE_TAG} already exists"
+              echo "Refusing to overwrite an existing GitHub Release (including drafts). Delete the draft or bump the version and push a new tag instead."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Error: Release '${RELEASE_TAG}' already exists (published or draft); refusing to overwrite." >&2
+            exit 1
+          fi
+
+      - name: Generate build provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-assets/${{ needs.build.outputs.zip_name }}
+
+      - name: Create GitHub Release
+        run: |
+          set -euo pipefail
+          gh release create "${RELEASE_TAG}" \
+            --verify-tag \
+            --title "XPurify ${RELEASE_TAG}" \
+            --generate-notes \
+            "release-assets/${ZIP_NAME}" \
+            "release-assets/${SHA256_NAME}"
