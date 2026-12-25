@@ -5,7 +5,9 @@ import {
   DEFAULT_SETTINGS,
   GEMINI_API_CONFIG,
   INTENSITY_PRESET_CONFIGS,
+  MAX_MUTED_KEYWORD_CACHE_SIZE,
   MAX_MUTED_KEYWORD_LENGTH,
+  MAX_MUTED_REGEX_PATTERN_LENGTH,
   SETTINGS_SCHEMA_VERSION,
   XP_DB_NAME,
   XP_DB_STORES,
@@ -15,6 +17,8 @@ import {
   appendAuditEntry,
   buildIntensityPresetPatch,
   clearAllData,
+  clearMutedKeywordMatcherCache,
+  compileMutedKeywordMatcher,
   countActionableQueueItems,
   countStagingQueueByStatus,
   detectIntensityPreset,
@@ -29,6 +33,7 @@ import {
   getDb,
   getEvaluationPreReadBatch,
   getFactCheck,
+  getMutedKeywordMatcherCacheSize,
   getRecentDailyUsage,
   getRecentEvaluations,
   getRecentHiddenEvaluations,
@@ -1426,26 +1431,142 @@ describe('shared/keyword-matcher', () => {
     expect(sanitized.filter.mutedKeywords).toEqual(['Crypto', '/BREAKING/i']);
   });
 
-  it('validates plain keywords and /regex/ patterns and rejects invalid/unsafe regexes', () => {
+  it('validates plain keywords and /regex/ patterns and rejects invalid/ReDoS regexes structurally', () => {
+    // Safe plain keywords & everyday regexes stay accepted
     expect(validateMutedKeyword('免费领资料').ok).toBe(true);
-    expect(validateMutedKeyword('/\\bairdrop\\b/i')).toMatchObject({
+    expect(validateMutedKeyword('/\\b(airdrop|giveaway)\\b/i')).toMatchObject({
       ok: true,
       isRegex: true,
-      normalized: '/\\bairdrop\\b/i',
+      normalized: '/\\b(airdrop|giveaway)\\b/i',
     });
-    expect(validateMutedKeyword('/ExactCase/')).toMatchObject({
-      ok: true,
-      isRegex: true,
-    });
+    expect(validateMutedKeyword('/^GM\\b/i').ok).toBe(true);
+    expect(validateMutedKeyword('/crypto\\s+alpha/i').ok).toBe(true);
+    expect(validateMutedKeyword('/ExactCase/').ok).toBe(true);
+    expect(validateMutedKeyword('/\\p{Script=Han}+/u').ok).toBe(true);
+    expect(validateMutedKeyword('/[a+b|c]+/i').ok).toBe(true);
+    expect(validateMutedKeyword('/(?:https?:\\/\\/)?t\\.co/i').ok).toBe(true);
 
-    // Empty, invalid syntax, unsupported flags, nested quantifier, overly long
+    // Empty, invalid syntax, unsupported flags, overly long
     expect(validateMutedKeyword('   ').ok).toBe(false);
     expect(validateMutedKeyword('//').ok).toBe(false);
     expect(validateMutedKeyword('//i').ok).toBe(false);
     expect(validateMutedKeyword('/[unclosed/i').ok).toBe(false);
     expect(validateMutedKeyword('/spam/g').ok).toBe(false);
-    expect(validateMutedKeyword('/(a+)+/i').ok).toBe(false);
     expect(validateMutedKeyword('x'.repeat(MAX_MUTED_KEYWORD_LENGTH + 5)).ok).toBe(false);
+    expect(validateMutedKeyword(`/${'a'.repeat(MAX_MUTED_REGEX_PATTERN_LENGTH + 1)}/`).ok).toBe(
+      false,
+    );
+
+    // Structural ReDoS rejections: nested quantifiers at any depth, quantified alternations,
+    // multiple unbounded quantifiers/wildcards, backreferences, lookarounds, excessive bounds
+    const unsafeRegexes = [
+      '/(a+)+/i',
+      '/((a+))+/',
+      '/(((a*)))+/',
+      '/(a{1,5})+/',
+      '/(a+){2,}/',
+      '/(a|aa)+/',
+      '/(ab|a)+/i',
+      '/((a|aa))+/',
+      '/.*.*.*.*x/',
+      '/.*.*x/',
+      '/a+b+c+d/',
+      '/(?=foo)bar/',
+      '/(?!foo)bar/',
+      '/(?<=foo)bar/',
+      '/(?<!foo)bar/',
+      '/(a)\\1/',
+      '/(?<g>a)\\k<g>/',
+      '/a{1,100}/',
+    ];
+    for (const pattern of unsafeRegexes) {
+      expect(validateMutedKeyword(pattern).ok, `Expected unsafe regex to be rejected: ${pattern}`).toBe(
+        false,
+      );
+      expect(compileMutedKeywordMatcher(pattern), `Expected null matcher for: ${pattern}`).toBeNull();
+    }
+  });
+
+  it('caches compiled regex matchers in a bounded Map and avoids redundant RegExp compilation', () => {
+    clearMutedKeywordMatcherCache();
+    const OriginalRegExp = globalThis.RegExp;
+    let compiledCount = 0;
+
+    class SpyRegExp extends OriginalRegExp {
+      constructor(pattern: string | RegExp, flags?: string) {
+        super(pattern, flags);
+        compiledCount += 1;
+      }
+    }
+    vi.stubGlobal('RegExp', SpyRegExp);
+
+    try {
+      const pattern = '/crypto\\s+alpha/i';
+      const m1 = compileMutedKeywordMatcher(pattern);
+      const m2 = compileMutedKeywordMatcher(pattern);
+      expect(m1).not.toBeNull();
+      expect(m2).toBe(m1);
+      expect(compiledCount).toBe(1);
+
+      // Matching across multiple tweets reuses the cached matcher with zero extra compilations
+      for (let idx = 0; idx < 10; idx++) {
+        expect(
+          matchMutedKeyword({ text: `Hot CRYPTO   ALPHA #${idx}`, hashtags: [] }, [pattern]),
+        ).toBe(pattern);
+      }
+      expect(compiledCount).toBe(1);
+
+      // Invalid entries are also cached as null without re-compiling
+      expect(compileMutedKeywordMatcher('/[bad_regex/')).toBeNull();
+      const countAfterBad = compiledCount;
+      expect(compileMutedKeywordMatcher('/[bad_regex/')).toBeNull();
+      expect(compiledCount).toBe(countAfterBad);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // Bounded cache eviction keeps size <= MAX_MUTED_KEYWORD_CACHE_SIZE
+    clearMutedKeywordMatcherCache();
+    for (let i = 0; i < MAX_MUTED_KEYWORD_CACHE_SIZE + 50; i++) {
+      compileMutedKeywordMatcher(`keyword_${i}`);
+    }
+    expect(getMutedKeywordMatcherCacheSize()).toBe(MAX_MUTED_KEYWORD_CACHE_SIZE);
+    clearMutedKeywordMatcherCache();
+  });
+
+  it('validates filter.mutedKeywords during importSettingsJson and normalizes valid entries', () => {
+    expect(() =>
+      importSettingsJson(
+        JSON.stringify({
+          app: 'xpurify',
+          settings: { filter: { mutedKeywords: 'not-an-array' } },
+        }),
+        DEFAULT_SETTINGS,
+      ),
+    ).toThrow(/filter\.mutedKeywords/);
+
+    expect(() =>
+      importSettingsJson(
+        JSON.stringify({
+          app: 'xpurify',
+          settings: { filter: { mutedKeywords: ['#giveaway', 123] } },
+        }),
+        DEFAULT_SETTINGS,
+      ),
+    ).toThrow(/filter\.mutedKeywords/);
+
+    const imported = importSettingsJson(
+      JSON.stringify({
+        app: 'xpurify',
+        settings: {
+          filter: {
+            mutedKeywords: ['  #Giveaway ', '#giveaway', '/^GM\\b/i'],
+          },
+        },
+      }),
+      DEFAULT_SETTINGS,
+    );
+    expect(imported.filter.mutedKeywords).toEqual(['#Giveaway', '/^GM\\b/i']);
   });
 
   it('matches plain case-insensitive keywords, hashtags, and regexes while gracefully ignoring invalid regexes', () => {
@@ -1453,13 +1574,17 @@ describe('shared/keyword-matcher', () => {
       '/[invalid_regex/',
       '//i',
       '/(a+)+/',
+      '/(a|aa)+/',
+      '/.*.*.*.*x/',
       '免费领资料',
       '#giveaway',
       '/ExactToken/',
       '/\\b(airdrop|presale)\\b/i',
+      '/^GM\\b/i',
+      '/crypto\\s+alpha/i',
     ];
 
-    // Plain case-insensitive match (with invalid regexes ahead of it)
+    // Plain case-insensitive match (with invalid/ReDoS regexes ahead of it)
     expect(
       matchMutedKeyword({ text: '点赞评论 免费领资料 立即领取', hashtags: [] }, patterns),
     ).toBe('免费领资料');
@@ -1477,10 +1602,16 @@ describe('shared/keyword-matcher', () => {
       matchMutedKeyword({ text: 'Claim ExactToken now', hashtags: [] }, patterns),
     ).toBe('/ExactToken/');
 
-    // Case-insensitive /pattern/i
+    // Case-insensitive /pattern/i & safe everyday regexes
     expect(
       matchMutedKeyword({ text: 'Huge PRESALE live right now!', hashtags: [] }, patterns),
     ).toBe('/\\b(airdrop|presale)\\b/i');
+    expect(
+      matchMutedKeyword({ text: 'GM builders, have a great day', hashtags: [] }, patterns),
+    ).toBe('/^GM\\b/i');
+    expect(
+      matchMutedKeyword({ text: 'Exclusive crypto   alpha thread', hashtags: [] }, patterns),
+    ).toBe('/crypto\\s+alpha/i');
 
     // User-facing reason formatting
     expect(formatMutedKeywordReason('#giveaway')).toBe('本地关键词：#giveaway');

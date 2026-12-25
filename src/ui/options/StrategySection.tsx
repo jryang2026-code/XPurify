@@ -15,7 +15,6 @@ import { SectionCard, ToggleSwitch } from '@ui/shared/components';
 import { formatPercent } from '@ui/shared/runtime';
 import { CustomRulesSection } from './CustomRulesSection';
 import { DimensionsSection } from './DimensionsSection';
-import { MutedKeywordsSection } from './MutedKeywordsSection';
 
 interface StrategySectionProps {
   settings: ExtensionSettings;
@@ -249,9 +248,6 @@ export function StrategySection({ settings, onPatch, onNotify }: StrategySection
             : '当前模式：彩色高辨识徽章（常驻显示维度颜色、置信百分比与快捷操作按钮）。'}
         </div>
       </SectionCard>
-
-      {/* $0 Local Keyword & Regex Mute Short-Circuiting */}
-      <MutedKeywordsSection settings={settings} onPatch={onPatch} />
 
       {/* Plain-Language Custom Rules */}
       <CustomRulesSection settings={settings} onPatch={onPatch} onNotify={onNotify} />
