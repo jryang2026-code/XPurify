@@ -1,20 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Clock,
   Eye,
   Home,
   Image as ImageIcon,
   MessageSquare,
   PanelRightOpen,
+  PauseCircle,
+  Play,
   Settings,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { INTENSITY_PRESET_CONFIGS } from '@shared/constants';
+import { INTENSITY_PRESET_CONFIGS, SNOOZE_PRESET_OPTIONS } from '@shared/constants';
 import {
   buildIntensityPresetPatch,
   countActionableQueueItems,
+  formatRemainingSnoozeZh,
+  getRemainingSnoozeMs,
   isCircuitBreakerActive,
+  isFilteringSnoozed,
 } from '@shared/storage';
 import type { FilterIntensityPreset } from '@shared/types';
 import {
@@ -39,6 +45,7 @@ export function PopupApp() {
   const [openingPanel, setOpeningPanel] = useState(false);
   const [resettingBreaker, setResettingBreaker] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const activeTabTargetRef = useRef<ActiveTabTarget>({});
 
   useEffect(() => {
@@ -54,6 +61,39 @@ export function PopupApp() {
   }, []);
 
   const settings = snapshot?.settings;
+  const snoozed = settings ? isFilteringSnoozed(settings, nowMs) : false;
+  const remainingSnoozeMs = settings ? getRemainingSnoozeMs(settings, nowMs) : 0;
+
+  useEffect(() => {
+    const snoozeUntil = settings?.snoozeUntil;
+    if (!settings?.enabled || typeof snoozeUntil !== 'number') return;
+
+    const tick = () => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= snoozeUntil) {
+        void refresh(true);
+      }
+    };
+
+    const timer = window.setInterval(tick, 10_000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [settings?.enabled, settings?.snoozeUntil, refresh]);
+
+  const handleSnooze = (minutes: number) => {
+    const now = Date.now();
+    setNowMs(now);
+    const until = now + minutes * 60_000;
+    void runSettingsMutation(() => updateSettings({ snoozeUntil: until }), '临时暂停失败');
+  };
+
+  const handleResumeSnooze = () => {
+    setNowMs(Date.now());
+    void runSettingsMutation(() => updateSettings({ snoozeUntil: 0 }), '恢复净化失败');
+  };
+
   const hasApiKey = Boolean(settings?.api.geminiApiKey.trim());
   const apiTier = settings?.api.apiTier ?? 'paid';
   const pendingQueueCount = snapshot ? countActionableQueueItems(snapshot.stagingQueue) : 0;
@@ -137,8 +177,13 @@ export function PopupApp() {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-medium text-slate-400">
-            {settings?.enabled ? '已开启' : '已暂停'}
+          <span
+            className={`text-[11px] font-medium ${
+              snoozed ? 'text-amber-300' : 'text-slate-400'
+            }`}
+            data-testid="popup-master-status"
+          >
+            {!settings?.enabled ? '已暂停' : snoozed ? '暂休中' : '已开启'}
           </span>
           <ToggleSwitch
             checked={Boolean(settings?.enabled)}
@@ -202,6 +247,65 @@ export function PopupApp() {
               >
                 {actionError}
               </div>
+            ) : null}
+
+            {/* Temporary Pause / Snooze Control */}
+            {settings.enabled ? (
+              snoozed ? (
+                <section
+                  data-testid="popup-snoozed-banner"
+                  aria-label="临时暂停状态"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-950/35 px-3 py-2"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <PauseCircle className="h-4 w-4 shrink-0 text-amber-400" />
+                    <div className="min-w-0">
+                      <div
+                        data-testid="popup-snooze-remaining"
+                        className="truncate text-xs font-medium text-amber-200"
+                      >
+                        已暂停 · 剩余 {formatRemainingSnoozeZh(remainingSnoozeMs)}
+                      </div>
+                      <div className="text-[10px] text-amber-200/70">
+                        到期后将自动恢复信息流净化
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="btn-snooze-resume"
+                    onClick={handleResumeSnooze}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-500/30 active:scale-[0.98]"
+                  >
+                    <Play className="h-3 w-3 fill-current" />
+                    <span>立即恢复</span>
+                  </button>
+                </section>
+              ) : (
+                <section
+                  data-testid="popup-snooze-bar"
+                  aria-label="临时暂停净化"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-[#11161D] px-2.5 py-1.5"
+                >
+                  <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                    <Clock className="h-3.5 w-3.5 text-slate-400" />
+                    <span>临时暂停</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {SNOOZE_PRESET_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.minutes}
+                        type="button"
+                        data-testid={opt.testId}
+                        onClick={() => handleSnooze(opt.minutes)}
+                        className="cursor-pointer rounded-md border border-slate-700/80 bg-[#0B0F14] px-2 py-1 text-[11px] font-medium text-slate-300 transition hover:border-amber-500/45 hover:bg-amber-500/10 hover:text-amber-200 active:scale-[0.98]"
+                      >
+                        {opt.labelZh}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )
             ) : null}
 
             {/* 3-Tile Compact Metrics Strip */}

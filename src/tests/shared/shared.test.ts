@@ -24,6 +24,7 @@ import {
   detectIntensityPreset,
   exportSettingsJson,
   formatMutedKeywordReason,
+  formatRemainingSnoozeZh,
   getActionWindowCounts,
   getAuthorReputation,
   getAuthorReputationsBatch,
@@ -37,6 +38,7 @@ import {
   getRecentDailyUsage,
   getRecentEvaluations,
   getRecentHiddenEvaluations,
+  getRemainingSnoozeMs,
   getSettings,
   getStagingQueueItem,
   getTopRepeatOffenders,
@@ -45,9 +47,12 @@ import {
   importSettingsJson,
   incrementDailyUsage,
   isCircuitBreakerActive,
+  isFilteringActive,
+  isFilteringSnoozed,
   listRecentAuditEntries,
   listStagingQueue,
   matchMutedKeyword,
+  mergeSettingsPatch,
   normalizeHandle,
   normalizeMutedKeywordList,
   onSettingsChanged,
@@ -1618,4 +1623,95 @@ describe('shared/keyword-matcher', () => {
     expect(formatMutedKeywordReason('/\\bairdrop\\b/i')).toBe('本地正则：/\\bairdrop\\b/i');
   });
 });
+
+describe('Temporary Pause / Snooze helpers & settings persistence', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('evaluates snooze active state, remaining time, and Chinese formatting accurately', () => {
+    const now = 1_700_000_000_000;
+    expect(isFilteringSnoozed({ enabled: true, snoozeUntil: undefined }, now)).toBe(false);
+    expect(isFilteringActive({ enabled: true, snoozeUntil: undefined }, now)).toBe(true);
+    expect(getRemainingSnoozeMs({ enabled: true, snoozeUntil: undefined }, now)).toBe(0);
+
+    // Active snooze 14 minutes in the future
+    const future = now + 14 * 60_000;
+    expect(isFilteringSnoozed({ enabled: true, snoozeUntil: future }, now)).toBe(true);
+    expect(isFilteringActive({ enabled: true, snoozeUntil: future }, now)).toBe(false);
+    expect(getRemainingSnoozeMs({ enabled: true, snoozeUntil: future }, now)).toBe(14 * 60_000);
+
+    // Disabled globally overrides snooze
+    expect(isFilteringSnoozed({ enabled: false, snoozeUntil: future }, now)).toBe(false);
+    expect(isFilteringActive({ enabled: false, snoozeUntil: future }, now)).toBe(false);
+    expect(getRemainingSnoozeMs({ enabled: false, snoozeUntil: future }, now)).toBe(0);
+
+    // Expired snooze (equal or past)
+    expect(isFilteringSnoozed({ enabled: true, snoozeUntil: now }, now)).toBe(false);
+    expect(isFilteringActive({ enabled: true, snoozeUntil: now }, now)).toBe(true);
+    expect(isFilteringSnoozed({ enabled: true, snoozeUntil: now - 5_000 }, now)).toBe(false);
+
+    // Formatting
+    expect(formatRemainingSnoozeZh(0)).toBe('即将恢复');
+    expect(formatRemainingSnoozeZh(30_000)).toBe('不到 1 分钟');
+    expect(formatRemainingSnoozeZh(14 * 60_000)).toBe('14 分钟');
+    expect(formatRemainingSnoozeZh(60 * 60_000)).toBe('1 小时');
+    expect(formatRemainingSnoozeZh(75 * 60_000)).toBe('1 小时 15 分钟');
+  });
+
+  it('sanitizes, merges, projects, and exports snoozeUntil cleanly', () => {
+    const future = Date.now() + 900_000;
+    const snoozed = mergeSettingsPatch(DEFAULT_SETTINGS, { snoozeUntil: future });
+    expect(snoozed.snoozeUntil).toBe(Math.floor(future));
+    expect(toPublicSettings(snoozed).snoozeUntil).toBe(Math.floor(future));
+
+    // Unrelated filter patch preserves active snoozeUntil
+    const afterFilterPatch = mergeSettingsPatch(snoozed, {
+      filter: { scope: { scanForYou: false } },
+    });
+    expect(afterFilterPatch.snoozeUntil).toBe(Math.floor(future));
+
+    // Clearing snooze via snoozeUntil: 0 removes the field
+    const resumed = mergeSettingsPatch(snoozed, { snoozeUntil: 0 });
+    expect(resumed.snoozeUntil).toBeUndefined();
+    expect('snoozeUntil' in resumed).toBe(false);
+
+    // Toggling enabled manually clears snoozeUntil
+    const disabled = mergeSettingsPatch(snoozed, { enabled: false });
+    expect(disabled.enabled).toBe(false);
+    expect(disabled.snoozeUntil).toBeUndefined();
+
+    // Exported config omits ephemeral snoozeUntil
+    const exported = JSON.parse(exportSettingsJson(snoozed));
+    expect(exported.settings.snoozeUntil).toBeUndefined();
+
+    // Sanitizer ignores invalid/negative snoozeUntil
+    expect(sanitizeSettings({ ...DEFAULT_SETTINGS, snoozeUntil: -100 }).snoozeUntil).toBeUndefined();
+    expect(sanitizeSettings({ ...DEFAULT_SETTINGS, snoozeUntil: Number.NaN }).snoozeUntil).toBeUndefined();
+  });
+
+  it('automatically clears already-expired snoozeUntil on getSettings and persists cleanup', async () => {
+    const { mockChrome, store } = createMockChromeStorage();
+    vi.stubGlobal('chrome', mockChrome);
+
+    const now = 1_750_000_000_000;
+    const expiredTs = now - 60_000;
+    await saveSettings({ ...DEFAULT_SETTINGS, enabled: true, snoozeUntil: expiredTs });
+
+    // Before reading at `now`, raw storage holds expired snoozeUntil
+    expect((store.get(XP_STORAGE_KEYS.SETTINGS) as { snoozeUntil?: number }).snoozeUntil).toBe(
+      expiredTs,
+    );
+
+    const loaded = await getSettings(now);
+    expect(loaded.snoozeUntil).toBeUndefined();
+    expect(isFilteringActive(loaded, now)).toBe(true);
+
+    // Cleanup was persisted back to chrome.storage.local
+    expect(
+      (store.get(XP_STORAGE_KEYS.SETTINGS) as { snoozeUntil?: number }).snoozeUntil,
+    ).toBeUndefined();
+  });
+});
+
 

@@ -28,7 +28,13 @@ export const XP_STORAGE_KEYS = {
 export const XP_ALARMS = {
   BATCH_NEXT_STEP: 'xpurify_batch_next_step',
   CACHE_PRUNE: 'xpurify_cache_prune',
+  SNOOZE_RESUME: 'xpurify_snooze_resume',
 } as const;
+
+export const SNOOZE_PRESET_OPTIONS = [
+  { minutes: 15, labelZh: '暂停 15 分钟', testId: 'btn-snooze-15m' },
+  { minutes: 60, labelZh: '暂停 1 小时', testId: 'btn-snooze-60m' },
+] as const;
 
 export const XP_DB_NAME = 'xpurify_db';
 export const XP_DB_VERSION = 2;
