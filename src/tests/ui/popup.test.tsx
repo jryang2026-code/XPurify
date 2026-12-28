@@ -304,4 +304,81 @@ describe('PopupApp', () => {
       '2',
     );
   });
+
+  it('supports one-click temporary pause (15m / 1h), displays remaining snooze time, resumes immediately, and clears snooze on master toggle', async () => {
+    let snapshot = createMockSnapshot();
+    const ctrl = installChromeMock((msg) => {
+      if (msg.type === 'GET_DASHBOARD_SNAPSHOT') {
+        return { ok: true, snapshot };
+      }
+      if (msg.type === 'UPDATE_SETTINGS') {
+        snapshot = {
+          ...snapshot,
+          settings: mergeSettingsPatch(snapshot.settings, msg.patch),
+        };
+        return { ok: true, settings: snapshot.settings };
+      }
+      return { ok: false, error: `Unhandled ${msg.type}` };
+    });
+
+    harness = await renderUi(<PopupApp />);
+    const { container } = harness;
+
+    // Active & not snoozed -> shows quick-pause buttons, hides snoozed banner
+    expect(container.querySelector('[data-testid="popup-snooze-bar"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="popup-snoozed-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="btn-snooze-15m"]')?.textContent).toBe(
+      '暂停 15 分钟',
+    );
+    expect(container.querySelector('[data-testid="btn-snooze-60m"]')?.textContent).toBe(
+      '暂停 1 小时',
+    );
+
+    // Click "暂停 15 分钟" -> sends UPDATE_SETTINGS with future snoozeUntil and switches to snoozed banner
+    const beforeClick = Date.now();
+    await clickEl(container.querySelector('[data-testid="btn-snooze-15m"]'));
+    const snoozeMsg = ctrl.sentMessages.find(
+      (m) => m.type === 'UPDATE_SETTINGS' && typeof m.patch.snoozeUntil === 'number' && m.patch.snoozeUntil > beforeClick,
+    );
+    expect(snoozeMsg).toBeDefined();
+    expect(container.querySelector('[data-testid="popup-snooze-bar"]')).toBeNull();
+    expect(container.querySelector('[data-testid="popup-snoozed-banner"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="popup-snooze-remaining"]')?.textContent).toContain(
+      '已暂停 · 剩余',
+    );
+    expect(container.querySelector('[data-testid="popup-master-status"]')?.textContent).toBe(
+      '暂休中',
+    );
+
+    // Click "立即恢复" -> clears snoozeUntil and restores quick-pause bar
+    await clickEl(container.querySelector('[data-testid="btn-snooze-resume"]'));
+    expect(
+      ctrl.sentMessages.some(
+        (m) => m.type === 'UPDATE_SETTINGS' && m.patch.snoozeUntil === 0,
+      ),
+    ).toBe(true);
+    expect(container.querySelector('[data-testid="popup-snoozed-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="popup-snooze-bar"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="popup-master-status"]')?.textContent).toBe(
+      '已开启',
+    );
+
+    // Activate 1-hour snooze, then toggle master switch off -> cancels snooze and hides snooze bar
+    await clickEl(container.querySelector('[data-testid="btn-snooze-60m"]'));
+    expect(container.querySelector('[data-testid="popup-snoozed-banner"]')).not.toBeNull();
+
+    await clickEl(container.querySelector('[data-testid="popup-master-toggle"]'));
+    expect(
+      ctrl.sentMessages.some(
+        (m) =>
+          m.type === 'UPDATE_SETTINGS' &&
+          m.patch.enabled === false &&
+          m.patch.snoozeUntil === 0,
+      ),
+    ).toBe(true);
+    expect(snapshot.settings.enabled).toBe(false);
+    expect(snapshot.settings.snoozeUntil).toBeUndefined();
+    expect(container.querySelector('[data-testid="popup-snoozed-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="popup-snooze-bar"]')).toBeNull();
+  });
 });

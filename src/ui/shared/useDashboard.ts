@@ -199,7 +199,7 @@ export function useDashboard(options?: UseDashboardOptions): UseDashboardReturn 
 
   const toggleEnabled = useCallback(async (): Promise<MutationOutcome> => {
     const currentEnabled = snapshot?.settings.enabled ?? true;
-    return updateSettings({ enabled: !currentEnabled });
+    return updateSettings({ enabled: !currentEnabled, snoozeUntil: 0 });
   }, [snapshot?.settings.enabled, updateSettings]);
 
   const trustAuthor = useCallback(

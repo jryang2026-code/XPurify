@@ -16,6 +16,8 @@ import {
 } from '@background/block-queue';
 import {
   handleRuntimeMessage,
+  handleSnoozeResumeAlarm,
+  reconcileSnoozeState,
   resetInFlightEvaluationsForTests,
 } from '@background/index';
 import {
@@ -1069,5 +1071,118 @@ describe('background/block-queue & router', () => {
     );
     // 2 pending + 1 failed = 3 (in_progress excluded)
     expect(env.badgeText).toBe('3');
+  });
+
+  it('schedules chrome.alarms on snooze, skips EVALUATE_TWEETS while snoozed, auto-resumes on alarm, and clears expired snooze on startup', async () => {
+    const popupSender = {
+      url: 'chrome-extension://abcdefghijklmnop/popup.html',
+    } as chrome.runtime.MessageSender;
+
+    const now = Date.now();
+    const snoozeUntil = now + 15 * 60_000;
+
+    // 1. Activate 15m snooze via UPDATE_SETTINGS
+    const snoozeRes = await handleRuntimeMessage(
+      { type: 'UPDATE_SETTINGS', patch: { snoozeUntil } },
+      popupSender,
+    );
+    expect(snoozeRes.ok).toBe(true);
+    expect(
+      env.createdAlarms.some(
+        (a) => a.name === XP_ALARMS.SNOOZE_RESUME && a.info.when === snoozeUntil,
+      ),
+    ).toBe(true);
+    expect(
+      env.tabMessages.some(
+        (m) =>
+          (m.msg as { type?: string; settings?: { snoozeUntil?: number } }).type ===
+            'SETTINGS_UPDATED_PUSH' &&
+          (m.msg as { settings?: { snoozeUntil?: number } }).settings?.snoozeUntil === snoozeUntil,
+      ),
+    ).toBe(true);
+
+    // 2. EVALUATE_TWEETS is skipped while snoozed (returns empty results without calling Gemini)
+    const sampleTweet: NormalizedTweet = {
+      tweetId: 'tw_snooze_1',
+      context: 'for_you',
+      text: 'BREAKING! 100x faster!',
+      author: {
+        userId: '501',
+        handle: 'HypeAccount',
+        handleLower: 'hypeaccount',
+        displayName: 'Hype Account',
+        isBlueVerified: false,
+        viewerFollowing: false,
+        viewerFollowedBy: false,
+        viewerBlocking: false,
+        viewerMuting: false,
+      },
+      isReply: false,
+      isRetweet: false,
+      isQuote: false,
+      media: [],
+      expandedUrls: [],
+      hashtags: [],
+      source: 'dom',
+      capturedAt: now,
+    };
+    const evalWhileSnoozed = await handleRuntimeMessage({
+      type: 'EVALUATE_TWEETS',
+      tweets: [sampleTweet],
+    });
+    expect(evalWhileSnoozed).toEqual({ ok: true, results: {}, queuedIds: [] });
+
+    // 3. Alarm fires at expiry -> clears snoozeUntil, cancels alarm, pushes active settings to X tabs
+    const prevTabMsgCount = env.tabMessages.length;
+    const resumed = await handleSnoozeResumeAlarm(snoozeUntil + 500);
+    expect(resumed.snoozeUntil).toBeUndefined();
+    expect(env.clearedAlarms).toContain(XP_ALARMS.SNOOZE_RESUME);
+    const resumePush = env.tabMessages
+      .slice(prevTabMsgCount)
+      .find(
+        (m) =>
+          (m.msg as { type?: string }).type === 'SETTINGS_UPDATED_PUSH' &&
+          (m.msg as { settings?: { snoozeUntil?: number } }).settings?.snoozeUntil === undefined,
+      );
+    expect(resumePush).toBeDefined();
+
+    // 4. Toggling master switch manually off while snoozed cancels snooze alarm and clears snoozeUntil
+    const nextSnooze = Date.now() + 60 * 60_000;
+    await handleRuntimeMessage(
+      { type: 'UPDATE_SETTINGS', patch: { snoozeUntil: nextSnooze } },
+      popupSender,
+    );
+    const prevClearedLen = env.clearedAlarms.length;
+    const disableRes = await handleRuntimeMessage(
+      { type: 'UPDATE_SETTINGS', patch: { enabled: false } },
+      popupSender,
+    );
+    expect(disableRes.ok).toBe(true);
+    expect((await getSettings()).snoozeUntil).toBeUndefined();
+    expect(env.clearedAlarms.slice(prevClearedLen)).toContain(XP_ALARMS.SNOOZE_RESUME);
+
+    // 5. Startup reconciliation clears already-expired snoozeUntil and notifies tabs
+    const pastSnooze = Date.now() - 120_000;
+    await saveSettings({ ...DEFAULT_SETTINGS, enabled: true, snoozeUntil: pastSnooze });
+    const tabCountBeforeReconcile = env.tabMessages.length;
+    const reconciled = await reconcileSnoozeState(Date.now());
+    expect(reconciled.snoozeUntil).toBeUndefined();
+    expect(
+      env.tabMessages
+        .slice(tabCountBeforeReconcile)
+        .some((m) => (m.msg as { type?: string }).type === 'SETTINGS_UPDATED_PUSH'),
+    ).toBe(true);
+
+    // 6. Startup reconciliation re-schedules alarm if snooze is still active
+    const activeFuture = Date.now() + 30 * 60_000;
+    await saveSettings({ ...DEFAULT_SETTINGS, enabled: true, snoozeUntil: activeFuture });
+    const alarmsBefore = env.createdAlarms.length;
+    const stillSnoozed = await reconcileSnoozeState(Date.now());
+    expect(stillSnoozed.snoozeUntil).toBe(activeFuture);
+    expect(
+      env.createdAlarms
+        .slice(alarmsBefore)
+        .some((a) => a.name === XP_ALARMS.SNOOZE_RESUME && a.info.when === activeFuture),
+    ).toBe(true);
   });
 });

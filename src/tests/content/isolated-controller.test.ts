@@ -1322,4 +1322,56 @@ describe('XPurifyContentController (ISOLATED world)', () => {
       expect(article.classList.contains('xp-article-collapsed')).toBe(true);
     }
   });
+
+  it('pauses filtering during active snoozeUntil and resumes automatically when snooze clears', async () => {
+    const pub = toPublicSettings(DEFAULT_SETTINGS);
+    const now = Date.now();
+    expect(isContextScannable('for_you', { ...pub, snoozeUntil: now + 60_000 }, now)).toBe(false);
+    expect(isContextScannable('for_you', { ...pub, snoozeUntil: now - 1_000 }, now)).toBe(true);
+
+    window.history.replaceState({}, '', '/home');
+    document.body.innerHTML = `
+      <div role="tablist">
+        <a role="tab" aria-selected="true">For you</a>
+      </div>
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Hype Guy</span><span>@hypeguy</span></div>
+          <a href="/hypeguy/status/999001"><time datetime="2026-12-14T11:00:00Z">1h</time></a>
+          <div data-testid="tweetText">BREAKING! 99% of devs don't know this!</div>
+        </article>
+      </div>
+    `;
+
+    controller = new XPurifyContentController(document, window);
+    controller.start();
+    await new Promise((r) => setTimeout(r, 240));
+
+    const cell = document.querySelector<HTMLElement>('div[data-testid="cellInnerDiv"]')!;
+    const article = cell.querySelector<HTMLElement>('article[data-testid="tweet"]')!;
+    expect(article.classList.contains('xp-article-collapsed')).toBe(true);
+
+    // Push snoozed settings -> immediately uncollapses and clears XPurify UI
+    const snoozedSettings = { ...pub, snoozeUntil: Date.now() + 15 * 60_000 };
+    for (const listener of runtimeListeners) {
+      listener(
+        { type: 'SETTINGS_UPDATED_PUSH', settings: snoozedSettings },
+        {} as chrome.runtime.MessageSender,
+        vi.fn(),
+      );
+    }
+    expect(article.classList.contains('xp-article-collapsed')).toBe(false);
+    expect(cell.querySelector('[data-xp-ui="true"]')).toBeNull();
+
+    // Push resumed settings (snoozeUntil cleared) -> immediately re-applies filtering UI
+    for (const listener of runtimeListeners) {
+      listener(
+        { type: 'SETTINGS_UPDATED_PUSH', settings: pub },
+        {} as chrome.runtime.MessageSender,
+        vi.fn(),
+      );
+    }
+    expect(article.classList.contains('xp-article-collapsed')).toBe(true);
+    expect(cell.querySelector('[data-xp-role="pill-bar"]')).not.toBeNull();
+  });
 });

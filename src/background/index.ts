@@ -1,4 +1,4 @@
-import { GEMINI_API_CONFIG, XP_ALARMS } from '@shared/constants';
+import { GEMINI_API_CONFIG, XP_ALARMS, XP_STORAGE_KEYS } from '@shared/constants';
 import {
   appendAuditEntry,
   clearAllData,
@@ -32,6 +32,8 @@ import {
   getCircuitBreakerState,
   getSettings,
   importSettingsJson,
+  isFilteringActive,
+  isFilteringSnoozed,
   normalizeHandle,
   removeHandleFromList,
   saveSettings,
@@ -247,7 +249,7 @@ export async function handleRuntimeMessage(
     switch (message.type) {
       case 'EVALUATE_TWEETS': {
         const settings = await getSettings();
-        if (!settings.enabled) {
+        if (!isFilteringActive(settings)) {
           return ok<'EVALUATE_TWEETS'>({ results: {}, queuedIds: [] });
         }
         const results = await evaluateTweetsDeduplicated(message.tweets ?? [], settings);
@@ -552,6 +554,7 @@ export async function handleRuntimeMessage(
           return fail('内容脚本无权修改全局设置', 'forbidden');
         }
         const settings = await updateSettings(message.patch);
+        await syncSnoozeAlarm(settings);
         await pushMessageToXTabs({
           type: 'SETTINGS_UPDATED_PUSH',
           settings: toPublicSettings(settings),
@@ -635,6 +638,7 @@ export async function handleRuntimeMessage(
         const current = await getSettings();
         const imported = importSettingsJson(message.json, current);
         const saved = await saveSettings(imported);
+        await syncSnoozeAlarm(saved);
         await pushMessageToXTabs({
           type: 'SETTINGS_UPDATED_PUSH',
           settings: toPublicSettings(saved),
@@ -723,6 +727,84 @@ export async function handleRuntimeMessage(
   }
 }
 
+export async function syncSnoozeAlarm(
+  settings: Pick<ExtensionSettings, 'enabled' | 'snoozeUntil'>,
+  nowMs = Date.now(),
+): Promise<void> {
+  if (typeof chrome === 'undefined' || !chrome.alarms) return;
+  try {
+    if (isFilteringSnoozed(settings, nowMs) && typeof settings.snoozeUntil === 'number') {
+      chrome.alarms.create(XP_ALARMS.SNOOZE_RESUME, { when: settings.snoozeUntil });
+    } else if (chrome.alarms.clear) {
+      await chrome.alarms.clear(XP_ALARMS.SNOOZE_RESUME);
+    }
+  } catch {
+    // ignore alarm scheduling errors in restricted environments
+  }
+}
+
+export async function handleSnoozeResumeAlarm(nowMs = Date.now()): Promise<ExtensionSettings> {
+  const current = await getSettings(nowMs);
+  if (
+    isFilteringSnoozed(current, nowMs) &&
+    typeof current.snoozeUntil === 'number' &&
+    current.snoozeUntil - nowMs > 1000
+  ) {
+    // User extended snooze or alarm fired slightly early; reschedule instead of resuming.
+    await syncSnoozeAlarm(current, nowMs);
+    return current;
+  }
+
+  const next =
+    current.snoozeUntil !== undefined
+      ? await updateSettings({ snoozeUntil: 0 })
+      : current;
+
+  await syncSnoozeAlarm(next, nowMs);
+  await pushMessageToXTabs({
+    type: 'SETTINGS_UPDATED_PUSH',
+    settings: toPublicSettings(next),
+  });
+  broadcastDashboardDirty(['settings']);
+  await refreshActionBadge(nowMs);
+  return next;
+}
+
+export async function reconcileSnoozeState(nowMs = Date.now()): Promise<ExtensionSettings> {
+  let hadStoredSnooze = false;
+  if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+    try {
+      const rawData = await chrome.storage.local.get(XP_STORAGE_KEYS.SETTINGS);
+      const rawSettings = rawData[XP_STORAGE_KEYS.SETTINGS] as
+        | { snoozeUntil?: unknown }
+        | undefined;
+      if (
+        rawSettings &&
+        typeof rawSettings.snoozeUntil === 'number' &&
+        Number.isFinite(rawSettings.snoozeUntil) &&
+        rawSettings.snoozeUntil > 0
+      ) {
+        hadStoredSnooze = true;
+      }
+    } catch {
+      // ignore pre-check errors
+    }
+  }
+
+  const settings = await getSettings(nowMs);
+  await syncSnoozeAlarm(settings, nowMs);
+
+  if (hadStoredSnooze && settings.snoozeUntil === undefined) {
+    await pushMessageToXTabs({
+      type: 'SETTINGS_UPDATED_PUSH',
+      settings: toPublicSettings(settings),
+    });
+    broadcastDashboardDirty(['settings']);
+  }
+
+  return settings;
+}
+
 export async function runCacheMaintenance(): Promise<void> {
   const settings = await getSettings();
   const ttlMs = Math.max(1, settings.api.cacheTtlHours) * 3600 * 1000;
@@ -747,7 +829,7 @@ export function registerServiceWorkerListeners(): void {
 
   if (chrome.runtime?.onInstalled) {
     chrome.runtime.onInstalled.addListener(() => {
-      void getSettings()
+      void reconcileSnoozeState()
         .then(() => ensureMaintenanceAlarm())
         .then(() => refreshActionBadge());
 
@@ -761,7 +843,9 @@ export function registerServiceWorkerListeners(): void {
 
   if (chrome.runtime?.onStartup) {
     chrome.runtime.onStartup.addListener(() => {
-      void ensureMaintenanceAlarm().then(() => refreshActionBadge());
+      void reconcileSnoozeState()
+        .then(() => ensureMaintenanceAlarm())
+        .then(() => refreshActionBadge());
     });
   }
 
@@ -771,6 +855,8 @@ export function registerServiceWorkerListeners(): void {
         void handleBatchTickAlarm();
       } else if (alarm.name === XP_ALARMS.CACHE_PRUNE) {
         void runCacheMaintenance();
+      } else if (alarm.name === XP_ALARMS.SNOOZE_RESUME) {
+        void handleSnoozeResumeAlarm();
       }
     });
   }

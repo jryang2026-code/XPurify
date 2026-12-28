@@ -270,6 +270,8 @@ export interface ApiSettings {
 export interface ExtensionSettings {
   schemaVersion: number;
   enabled: boolean;
+  /** Optional Unix timestamp (ms) until which filtering is temporarily paused/snoozed */
+  snoozeUntil?: number;
   api: ApiSettings;
   filter: FilterSettings;
   safety: SafetyConfig;
@@ -282,6 +284,8 @@ export interface ExtensionSettings {
 export interface PublicExtensionSettings {
   schemaVersion: number;
   enabled: boolean;
+  /** Optional Unix timestamp (ms) until which filtering is temporarily paused/snoozed */
+  snoozeUntil?: number;
   api: Omit<ApiSettings, 'geminiApiKey'> & { hasApiKey: boolean };
   filter: FilterSettings;
   safety: SafetyConfig;

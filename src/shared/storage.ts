@@ -82,6 +82,70 @@ export function clampInt(value: unknown, min: number, max: number, fallback: num
   return Math.round(clampNumber(value, min, max, fallback));
 }
 
+export function sanitizeSnoozeUntil(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return undefined;
+  }
+  return Math.floor(value);
+}
+
+/**
+ * Returns true when filtering is globally enabled AND currently paused by an
+ * unexpired temporary snooze timestamp.
+ */
+export function isFilteringSnoozed(
+  settings: Pick<ExtensionSettings, 'enabled' | 'snoozeUntil'>,
+  nowMs = Date.now(),
+): boolean {
+  if (!settings.enabled) return false;
+  return (
+    typeof settings.snoozeUntil === 'number' &&
+    Number.isFinite(settings.snoozeUntil) &&
+    settings.snoozeUntil > nowMs
+  );
+}
+
+/**
+ * Returns true when filtering should actively scan and collapse tweets
+ * (globally enabled and not currently snoozed).
+ */
+export function isFilteringActive(
+  settings: Pick<ExtensionSettings, 'enabled' | 'snoozeUntil'>,
+  nowMs = Date.now(),
+): boolean {
+  return settings.enabled && !isFilteringSnoozed(settings, nowMs);
+}
+
+/**
+ * Returns remaining snooze duration in milliseconds (0 when not snoozed or expired).
+ */
+export function getRemainingSnoozeMs(
+  settings: Pick<ExtensionSettings, 'enabled' | 'snoozeUntil'>,
+  nowMs = Date.now(),
+): number {
+  if (!isFilteringSnoozed(settings, nowMs)) return 0;
+  return Math.max(0, (settings.snoozeUntil as number) - nowMs);
+}
+
+/**
+ * Formats remaining snooze time in concise Chinese (e.g. "14 分钟", "1 小时", "不到 1 分钟").
+ */
+export function formatRemainingSnoozeZh(remainingMs: number): string {
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
+    return '即将恢复';
+  }
+  if (remainingMs < 60_000) {
+    return '不到 1 分钟';
+  }
+  const totalMinutes = Math.ceil(remainingMs / 60_000);
+  if (totalMinutes < 60) {
+    return `${totalMinutes} 分钟`;
+  }
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return mins > 0 ? `${hours} 小时 ${mins} 分钟` : `${hours} 小时`;
+}
+
 export function sanitizeRuleId(rawId: unknown, fallbackIndex = 0): string {
   const base =
     typeof rawId === 'string'
@@ -341,9 +405,12 @@ export function sanitizeSettings(raw: unknown): ExtensionSettings {
     Math.max(minDelaySec, DEFAULT_SETTINGS.safety.maxDelaySec),
   );
 
+  const snoozeUntil = sanitizeSnoozeUntil(root.snoozeUntil);
+
   return {
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     enabled: asBool(root.enabled, DEFAULT_SETTINGS.enabled),
+    ...(snoozeUntil !== undefined ? { snoozeUntil } : {}),
     api: {
       geminiApiKey:
         typeof rawApi.geminiApiKey === 'string'
@@ -515,9 +582,18 @@ export function mergeSettingsPatch(
     patchedBuilderDim?.threshold ??
     current.filter.builderProtectionThreshold;
 
+  const hasSnoozePatch = Object.prototype.hasOwnProperty.call(patch, 'snoozeUntil');
+  const hasEnabledPatch = Object.prototype.hasOwnProperty.call(patch, 'enabled');
+  const nextSnoozeUntil = hasSnoozePatch
+    ? sanitizeSnoozeUntil(patch.snoozeUntil)
+    : hasEnabledPatch
+      ? undefined
+      : current.snoozeUntil;
+
   const merged: unknown = {
     ...current,
     ...patch,
+    snoozeUntil: nextSnoozeUntil,
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     api: {
       ...current.api,
@@ -553,9 +629,11 @@ export function mergeSettingsPatch(
  */
 export function toPublicSettings(settings: ExtensionSettings): PublicExtensionSettings {
   const { geminiApiKey, ...restApi } = settings.api;
+  const snoozeUntil = sanitizeSnoozeUntil(settings.snoozeUntil);
   return {
     schemaVersion: settings.schemaVersion,
     enabled: settings.enabled,
+    ...(snoozeUntil !== undefined ? { snoozeUntil } : {}),
     api: {
       ...restApi,
       hasApiKey: geminiApiKey.trim().length > 0,
@@ -578,15 +656,16 @@ interface ExportedConfigEnvelope {
 
 export function exportSettingsJson(settings: ExtensionSettings, includeApiKey = false): string {
   const sanitized = sanitizeSettings(settings);
+  const { snoozeUntil: _omittedSnooze, ...exportableSettings } = sanitized;
   const payload: ExportedConfigEnvelope = {
     app: 'xpurify',
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     settings: {
-      ...sanitized,
+      ...exportableSettings,
       api: {
-        ...sanitized.api,
-        geminiApiKey: includeApiKey ? sanitized.api.geminiApiKey : '',
+        ...exportableSettings.api,
+        geminiApiKey: includeApiKey ? exportableSettings.api.geminiApiKey : '',
       },
     },
   };
@@ -684,6 +763,15 @@ function validateRawSettingsObject(rawSettings: Record<string, unknown>): void {
   }
 
   assertBooleanIfDefined(rawSettings.enabled, 'enabled');
+  if (rawSettings.snoozeUntil !== undefined && rawSettings.snoozeUntil !== null) {
+    if (
+      typeof rawSettings.snoozeUntil !== 'number' ||
+      !Number.isFinite(rawSettings.snoozeUntil) ||
+      rawSettings.snoozeUntil < 0
+    ) {
+      throw new Error('配置字段 "snoozeUntil" 必须是有效非负时间戳数字');
+    }
+  }
 
   if (rawSettings.api !== undefined) {
     if (!isPlainObject(rawSettings.api)) {
@@ -1001,17 +1089,27 @@ function getLocalStorage(): chrome.storage.LocalStorageArea {
   return chrome.storage.local;
 }
 
-export async function getSettings(): Promise<ExtensionSettings> {
+export async function getSettings(nowMs = Date.now()): Promise<ExtensionSettings> {
   const storage = getLocalStorage();
   const data = await storage.get(XP_STORAGE_KEYS.SETTINGS);
   const raw = data[XP_STORAGE_KEYS.SETTINGS];
   const sanitized = sanitizeSettings(raw);
+  let needsPersist = false;
+
+  if (sanitized.snoozeUntil !== undefined && sanitized.snoozeUntil <= nowMs) {
+    delete sanitized.snoozeUntil;
+    needsPersist = true;
+  }
 
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     const storedVersion = (raw as Record<string, unknown>).schemaVersion;
     if (typeof storedVersion !== 'number' || storedVersion < SETTINGS_SCHEMA_VERSION) {
-      await storage.set({ [XP_STORAGE_KEYS.SETTINGS]: sanitized });
+      needsPersist = true;
     }
+  }
+
+  if (needsPersist) {
+    await storage.set({ [XP_STORAGE_KEYS.SETTINGS]: sanitized });
   }
 
   return sanitized;

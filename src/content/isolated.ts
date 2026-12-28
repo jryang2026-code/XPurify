@@ -6,7 +6,13 @@
 // ============================================================================
 
 import { DEFAULT_SETTINGS } from '@shared/constants';
-import { normalizeHandle, toPublicSettings } from '@shared/storage';
+import {
+  getRemainingSnoozeMs,
+  isFilteringActive,
+  isFilteringSnoozed,
+  normalizeHandle,
+  toPublicSettings,
+} from '@shared/storage';
 import {
   XP_BRIDGE_CHANNEL,
   type BackgroundToContentMessage,
@@ -79,8 +85,9 @@ function generateNonce(): string {
 export function isContextScannable(
   context: TweetContext,
   settings: PublicExtensionSettings,
+  nowMs = Date.now(),
 ): boolean {
-  if (!settings.enabled) return false;
+  if (!isFilteringActive(settings, nowMs)) return false;
   switch (context) {
     case 'for_you':
       return settings.filter.scope.scanForYou;
@@ -123,6 +130,8 @@ export class XPurifyContentController {
   private readonly nonce: string;
 
   private settings: PublicExtensionSettings = toPublicSettings(DEFAULT_SETTINGS);
+  private wasFilteringActive = true;
+  private snoozeExpiryTimer: number | null = null;
   private bridgeConnected = false;
   private handshakeTimers: number[] = [];
   private tracker: TweetDomTracker | null = null;
@@ -228,6 +237,11 @@ export class XPurifyContentController {
       this.batchTimer = null;
     }
 
+    if (this.snoozeExpiryTimer !== null) {
+      this.win.clearTimeout(this.snoozeExpiryTimer);
+      this.snoozeExpiryTimer = null;
+    }
+
     for (const timer of this.actionErrorTimers.values()) {
       this.win.clearTimeout(timer);
     }
@@ -270,24 +284,41 @@ export class XPurifyContentController {
   }
 
   private applySettingsUpdate(nextSettings: PublicExtensionSettings): void {
-    const prevEnabled = this.settings.enabled;
+    const prevActive = this.wasFilteringActive;
     const prevHasApiKey = this.settings.api.hasApiKey;
     const prevMutedKeywordsKey = (this.settings.filter.mutedKeywords ?? []).join('\0');
     const nextMutedKeywordsKey = (nextSettings.filter.mutedKeywords ?? []).join('\0');
     const mutedKeywordsChanged = prevMutedKeywordsKey !== nextMutedKeywordsKey;
     this.settings = nextSettings;
 
+    if (this.snoozeExpiryTimer !== null) {
+      this.win.clearTimeout(this.snoozeExpiryTimer);
+      this.snoozeExpiryTimer = null;
+    }
+
+    const nowMs = Date.now();
+    const nextActive = isFilteringActive(nextSettings, nowMs);
+    this.wasFilteringActive = nextActive;
+
     const currentCtx = this.tracker?.getContext() ?? 'unknown';
-    if (!nextSettings.enabled || !isContextScannable(currentCtx, nextSettings)) {
+    if (!nextActive || !isContextScannable(currentCtx, nextSettings, nowMs)) {
       clearAllUi(this.doc);
       this.pendingQueue.clear();
+      if (isFilteringSnoozed(nextSettings, nowMs)) {
+        const remainingMs = getRemainingSnoozeMs(nextSettings, nowMs);
+        const delayMs = Math.min(2_147_483_647, Math.max(250, remainingMs + 250));
+        this.snoozeExpiryTimer = this.win.setTimeout(() => {
+          this.snoozeExpiryTimer = null;
+          void this.loadPublicSettings();
+        }, delayMs);
+      }
       return;
     }
 
     // Re-scan DOM in case tweets mounted while extension was paused or before settings arrived
     this.tracker?.scanNow();
 
-    const becameEnabled = !prevEnabled && nextSettings.enabled;
+    const becameEnabled = !prevActive && nextActive;
     const keyBecameReady = !prevHasApiKey && nextSettings.api.hasApiKey;
 
     if (mutedKeywordsChanged) {
